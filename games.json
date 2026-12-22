@@ -1,0 +1,50 @@
+[
+  {
+    "id": "fox",
+    "emoji": "🦊",
+    "title": "Приключения лисёнка",
+    "desc": "Платформер: прыгайте, собирайте монеты, доберитесь до портала",
+    "path": "games/fox/index.html",
+    "cover": "games/fox/cover.svg"
+  },
+  {
+    "id": "snake",
+    "emoji": "🐍",
+    "title": "Змейка",
+    "desc": "Ешьте яблоки, растите и не врезайтесь в стены",
+    "path": "games/snake/index.html",
+    "cover": "games/snake/cover.svg"
+  },
+  {
+    "id": "2048",
+    "emoji": "🔢",
+    "title": "2048",
+    "desc": "Соединяйте одинаковые числа и доберитесь до 2048",
+    "path": "games/2048/index.html",
+    "cover": "games/2048/cover.svg"
+  },
+  {
+    "id": "bee",
+    "emoji": "🐝",
+    "title": "Пчёлка",
+    "desc": "Одно касание — один взмах крыльями. Пролетите между медовыми столбами",
+    "path": "games/bee/index.html",
+    "cover": "games/bee/cover.svg"
+  },
+  {
+    "id": "bricks",
+    "emoji": "🧱",
+    "title": "Разбей кирпичи",
+    "desc": "Отбивайте мяч и разбейте все кирпичи",
+    "path": "games/bricks/index.html",
+    "cover": "games/bricks/cover.svg"
+  },
+  {
+    "id": "memory",
+    "emoji": "🃏",
+    "title": "Найди пару",
+    "desc": "Находите пары карт, пока не вышло время",
+    "path": "games/memory/index.html",
+    "cover": "games/memory/cover.svg"
+  }
+]

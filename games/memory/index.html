@@ -1,0 +1,195 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+<title>Найди пару</title>
+<script src="https://telegram.org/js/telegram-web-app.js"></script>
+<script src="../../shared/kit.js"></script>
+<link rel="stylesheet" href="../../shared/game.css">
+<style>
+  :root{--game-bg:#0d3b45}
+  #bar{position:absolute;left:12px;right:12px;height:8px;border-radius:99px;background:rgba(0,0,0,.3);overflow:hidden}
+  #barFill{height:100%;width:100%;background:linear-gradient(90deg,#4cd964,#ffd23f);border-radius:99px;transition:width .2s linear}
+  #bar.low #barFill{background:#ff5c5c}
+  #grid{position:absolute;left:50%;transform:translateX(-50%);display:grid}
+  .mc{position:relative;border:0;padding:0;background:none;perspective:600px;cursor:pointer;font-size:inherit;font-family:inherit;color:inherit;line-height:1}
+  .mc .inner{position:absolute;inset:0;transition:transform .3s ease;transform-style:preserve-3d}
+  .mc.open .inner,.mc.done .inner{transform:rotateY(180deg)}
+  .face{position:absolute;inset:0;border-radius:12px;backface-visibility:hidden;-webkit-backface-visibility:hidden;display:grid;place-items:center}
+  .back{background:#f5862a;box-shadow:inset 0 0 0 3px #ffb36b,0 4px 0 #a34d0f;
+    background-image:radial-gradient(circle at 50% 50%,#ffd23f 0 14%,transparent 15%),repeating-linear-gradient(45deg,rgba(255,255,255,.12) 0 6px,transparent 6px 12px)}
+  .front{background:#fdf6e8;transform:rotateY(180deg);box-shadow:0 4px 0 #b9ab8e}
+  .mc.done .front{background:#d8f7de;box-shadow:0 0 0 3px #4cd964,0 4px 0 #2f9e48}
+  .mc.miss .front{box-shadow:0 0 0 3px #ff5c5c,0 4px 0 #b9ab8e}
+  @media (prefers-reduced-motion:reduce){.mc .inner{transition:none}}
+</style>
+</head>
+<body>
+<div class="hud">
+  <a class="hbtn kit-back" href="../../index.html" aria-label="Все игры">‹</a>
+  <div class="pill"><span>Ур. <span id="hLevel">1</span></span></div>
+  <div class="pill">⭐ <span id="hScore">0</span></div>
+  <div class="grow"></div>
+  <div class="pill" id="timePill">⏱ <span id="hTime">0</span></div>
+  <button class="hbtn" id="bSound" aria-label="Звук">🔊</button>
+  <button class="hbtn" id="bPause" aria-label="Пауза">⏸</button>
+</div>
+<div id="bar"><div id="barFill"></div></div>
+<div id="grid"></div>
+<script>
+{
+const Kit = window.Kit, A = Kit.audio;
+const ICONS = ['🦊', '🐼', '🐸', '🐯', '🐵', '🐶', '🐱', '🐰', '🐨', '🦁', '🐷', '🐙', '🦄', '🐝', '🐢'];
+const gridEl = document.getElementById('grid'), bar = document.getElementById('bar'), barFill = document.getElementById('barFill');
+const hLevel = document.getElementById('hLevel'), hScore = document.getElementById('hScore'), hTime = document.getElementById('hTime');
+
+let level = 1, score = 0, combo = 0, pairs = 6, cols = 3, rows = 4, timeLeft = 0, timeMax = 0;
+let cards = [], first = null, lock = false, found = 0, state = 'menu', previewT = 0;
+
+function setup(lv) {
+  pairs = [6, 8, 10, 12][Math.min(lv, 4) - 1];
+  [cols, rows] = { 6: [3, 4], 8: [4, 4], 10: [4, 5], 12: [4, 6] }[pairs];
+  timeMax = Math.max(pairs * 3.5, pairs * 5 + 15 - Math.max(0, lv - 4) * 6);
+}
+
+function layout() {
+  const hud = document.querySelector('.hud').getBoundingClientRect();
+  bar.style.top = (hud.bottom + 2) + 'px';
+  const top = hud.bottom + 22, availW = innerWidth - 24, availH = innerHeight - top - 16;
+  const gap = Math.round(Math.min(12, availW * 0.025));
+  const cw = Math.floor(Math.min((availW - gap * (cols - 1)) / cols, ((availH - gap * (rows - 1)) / rows) * 0.8, 120));
+  const ch = Math.floor(cw / 0.8);
+  Object.assign(gridEl.style, {
+    top: top + Math.max(0, (availH - (ch * rows + gap * (rows - 1))) / 2) + 'px',
+    gap: gap + 'px', gridTemplateColumns: `repeat(${cols}, ${cw}px)`, gridAutoRows: ch + 'px'
+  });
+  gridEl.style.fontSize = Math.round(cw * 0.52) + 'px';
+}
+
+function shuffle(a) { for (let i = a.length - 1; i > 0; i--) { const j = (Math.random() * (i + 1)) | 0; [a[i], a[j]] = [a[j], a[i]]; } return a; }
+
+function startLevel() {
+  setup(level);
+  const icons = shuffle(ICONS.slice()).slice(0, pairs);
+  const deck = shuffle(icons.concat(icons));
+  gridEl.innerHTML = '';
+  cards = deck.map((ic, i) => {
+    const b = document.createElement('button'); b.className = 'mc open'; b.setAttribute('aria-label', 'Карта');
+    b.innerHTML = '<div class="inner"><div class="face back"></div><div class="face front"></div></div>';
+    b.querySelector('.front').textContent = ic;
+    const card = { el: b, icon: ic, open: true, done: false };
+    b.addEventListener('pointerdown', e => { e.preventDefault(); A.unlock(); tap(card); });
+    gridEl.appendChild(b);
+    return card;
+  });
+  layout();
+  first = null; lock = true; found = 0; combo = 0;
+  timeLeft = timeMax; previewT = 1.6;                 // аввал ҳамма карталар кўрсатилади
+  state = 'preview'; hud();
+}
+
+function closePreview() {
+  cards.forEach(c => { c.open = false; c.el.classList.remove('open'); });
+  lock = false; state = 'play';
+}
+
+function tap(card) {
+  if (state !== 'play' || lock || card.open || card.done) return;
+  card.open = true; card.el.classList.add('open');
+  A.tone(700, 0.04, 'triangle', 0.05); Kit.haptic('select');
+  if (!first) { first = card; return; }
+  const a = first, b = card; first = null;
+  if (a.icon === b.icon) {
+    a.done = b.done = true;
+    setTimeout(() => { a.el.classList.add('done'); b.el.classList.add('done'); }, 250);
+    combo++; found++;
+    const pts = 10 * combo; score += pts;
+    A.tone(660 + combo * 60, 0.07, 'square', 0.05); A.tone(990 + combo * 60, 0.1, 'square', 0.05, 0, 0.06); Kit.haptic('medium');
+    hud();
+    if (found === pairs) setTimeout(levelClear, 450);
+  } else {
+    combo = 0; lock = true;
+    a.el.classList.add('miss'); b.el.classList.add('miss');
+    A.tone(200, 0.08, 'square', 0.04);
+    setTimeout(() => {
+      [a, b].forEach(c => { c.open = false; c.el.classList.remove('open', 'miss'); });
+      lock = false;
+    }, 650);
+  }
+}
+
+function levelClear() {
+  state = 'clear';
+  const bonus = Math.ceil(timeLeft) * 5; score += bonus; hud();
+  A.seq([523, 659, 784, 1047], 0.08, 'square', 0.05, 0.1); Kit.haptic('success');
+  Kit.panel({
+    title: `Уровень ${level} пройден!`, stats: [`Бонус за время: +${bonus}`, `Очки: ${Kit.fmt(score)}`],
+    primary: { label: 'Следующий уровень', onClick: () => { Kit.panel(null); level++; startLevel(); } }
+  });
+}
+
+async function gameOver() {
+  state = 'over'; lock = true;
+  A.seq([392, 330, 262], 0.14, 'sawtooth', 0.05, 0.16); Kit.haptic('error');
+  cards.forEach(c => c.el.classList.add('open'));
+  const r = await Kit.submitBest('memory', score);
+  setTimeout(() => Kit.panel({
+    title: 'Время вышло', stats: [`Очки: ${Kit.fmt(score)}`, `Уровень: ${level}`, `🏆 Рекорд: ${Kit.fmt(r.best)}${r.isNew && score > 0 ? '  — новый!' : ''}`],
+    primary: { label: 'Играть снова', onClick: newGame }
+  }), 700);
+}
+
+function newGame() { Kit.panel(null); level = 1; score = 0; startLevel(); }
+
+function hud() {
+  hLevel.textContent = level; hScore.textContent = Kit.fmt(score);
+  hTime.textContent = Math.ceil(timeLeft);
+  barFill.style.width = (100 * timeLeft / timeMax) + '%';
+  bar.classList.toggle('low', timeLeft < 10);
+  document.getElementById('timePill').classList.toggle('warn', timeLeft < 10 && state === 'play');
+}
+
+let last = performance.now(), hudAcc = 0;
+function frame(now) {
+  requestAnimationFrame(frame);
+  const dt = Math.min(0.1, (now - last) / 1000); last = now;
+  if (state === 'preview') { previewT -= dt; if (previewT <= 0) closePreview(); }
+  else if (state === 'play') {
+    timeLeft -= dt;
+    if (timeLeft <= 0) { timeLeft = 0; hud(); gameOver(); return; }
+    hudAcc += dt; if (hudAcc > 0.1) { hudAcc = 0; hud(); }
+  }
+}
+
+function pause() {
+  if (state !== 'play' && state !== 'preview') return;
+  const was = state; state = 'pause';
+  gridEl.style.visibility = 'hidden';                 // пауза пайтида карталарни кўриб бўлмасин
+  Kit.panel({
+    title: 'Пауза', stats: [`Очки: ${Kit.fmt(score)}`],
+    primary: { label: 'Продолжить', onClick: () => { Kit.panel(null); gridEl.style.visibility = ''; state = was; last = performance.now(); } },
+    secondary: { label: 'Начать заново', onClick: () => { gridEl.style.visibility = ''; newGame(); } }
+  });
+}
+
+addEventListener('keydown', e => {
+  if (e.code === 'Enter' || e.code === 'Space') { e.preventDefault(); Kit.pressPrimary(); }
+  if (e.code === 'KeyP' || e.code === 'Escape') pause();
+});
+document.getElementById('bPause').onclick = pause;
+Kit.soundButton(document.getElementById('bSound'));
+
+Kit.init({ header: '#0d3b45', bg: '#0d3b45', bottomBar: '#0d3b45', back: Kit.HOME, onPause: pause, onResize: layout });
+setup(1); layout(); hud();
+Kit.panel({
+  title: 'Найди пару',
+  html: '👀 Сначала все карты на мгновение откроются — запомните их.<br>🃏 Находите пары одинаковых картинок.<br>' +
+        '🔥 Угадываете подряд — получаете больше очков.<br>⏱ Успейте до конца времени: с каждым уровнем карт становится больше.',
+  primary: { label: 'Начать', onClick: newGame }
+});
+requestAnimationFrame(frame);
+}
+</script>
+</body>
+</html>

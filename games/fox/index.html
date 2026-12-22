@@ -1,0 +1,1136 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+<meta name="theme-color" content="#4fb4ff">
+<title>Приключения лисёнка</title>
+<script src="https://telegram.org/js/telegram-web-app.js"></script>
+<script src="../../shared/kit.js"></script>
+<style>
+  :root{
+    --sky:#4fb4ff; --panel:#2a1d12; --grass:#5bbf4a; --accent:#f5862a;
+    --safe-top: max(env(safe-area-inset-top, 0px), calc(var(--tg-safe-area-inset-top, 0px) + var(--tg-content-safe-area-inset-top, 0px)));
+    --safe-bottom: max(env(safe-area-inset-bottom, 0px), var(--tg-safe-area-inset-bottom, 0px));
+  }
+  *{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+  html,body{margin:0;height:100%;overflow:hidden;background:var(--panel);color:#fff;
+    font-family:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;
+    touch-action:none;user-select:none;-webkit-user-select:none;-webkit-touch-callout:none;overscroll-behavior:none}
+  #app{position:fixed;inset:0;display:flex;flex-direction:column}
+  #stage{position:relative;flex:1;overflow:hidden;background:var(--sky)}
+  #game{position:absolute;left:0;top:0;image-rendering:crisp-edges;image-rendering:pixelated}
+
+  /* HUD */
+  #hud{position:absolute;left:0;right:0;top:0;display:flex;align-items:center;gap:5px;
+    padding:calc(8px + var(--safe-top)) 8px 8px;pointer-events:none;
+    text-shadow:0 2px 0 rgba(0,0,0,.35);font-weight:800;font-size:14px}
+  .stat{display:flex;align-items:center;gap:4px;background:rgba(0,0,0,.28);padding:5px 8px;border-radius:999px;white-space:nowrap}
+  .stat.warn{background:rgba(220,40,40,.7)}
+  .coin-ico{display:inline-block;width:10px;height:13px;border-radius:50%;background:#ffd23f;box-shadow:inset -2px 0 0 #e0a800,0 0 0 1.5px #8a5a00}
+  .grow{flex:1}
+  .hbtn{pointer-events:auto;border:0;background:rgba(0,0,0,.28);color:#fff;font-size:15px;width:32px;height:32px;
+    border-radius:50%;display:grid;place-items:center;cursor:pointer;padding:0}
+
+  /* Оверлей (меню, пауза, натижа) */
+  #overlay{position:absolute;inset:0;display:none;align-items:center;justify-content:center;padding:14px;
+    background:rgba(15,20,45,.55)}
+  #overlay.show{display:flex}
+  .card{width:min(340px,100%);max-height:100%;overflow:auto;background:#1d2340;border:3px solid #0d1126;border-radius:18px;
+    padding:18px 16px 16px;text-align:center;box-shadow:0 8px 0 #0d1126}
+  .card h1{margin:4px 0 6px;font-size:24px;letter-spacing:.5px;color:#ffd23f;text-shadow:0 3px 0 #8a5a00}
+  .card p{margin:6px 0;font-size:14px;line-height:1.45;color:#dfe6ff;font-weight:500}
+  .card .help{text-align:left;font-size:13.5px}
+  .card .help b{color:#ffd23f}
+  #ovStats{margin:8px 0 2px;font-size:15px;font-weight:700;line-height:1.7}
+  #ovStats:empty{display:none}
+  #heroPreview{width:64px;height:64px;image-rendering:pixelated}
+  .btn-main{display:block;width:100%;margin-top:12px;border:0;border-radius:14px;padding:14px;font-size:17px;font-weight:800;
+    color:#fff;background:var(--accent);box-shadow:0 4px 0 #a34d0f;cursor:pointer;font-family:inherit}
+  .btn-main:active{transform:translateY(3px);box-shadow:0 1px 0 #a34d0f}
+  .btn-sec{background:#3a4470;box-shadow:0 4px 0 #222a4d}
+  .btn-sec:active{box-shadow:0 1px 0 #222a4d}
+  .hidden{display:none!important}
+  a.hbtn{text-decoration:none;font-size:24px;line-height:1;padding-bottom:3px;font-weight:800}
+  html[data-tg] .kit-back{display:none}
+  .btn-link{display:inline-block;margin-top:12px;padding:6px 10px;color:#9fb0ff;font-size:14px;font-weight:600;text-decoration:none}
+
+  /* Сенсор тугмалари */
+  #controls{position:relative;flex:0 0 auto;height:calc(140px + var(--safe-bottom));padding:0 18px var(--safe-bottom);
+    display:flex;align-items:center;justify-content:space-between;background:var(--panel);border-top:5px solid var(--grass)}
+  .pad{display:flex;gap:14px}
+  .btn{width:76px;height:76px;border-radius:50%;border:3px solid rgba(255,255,255,.28);background:rgba(255,255,255,.1);
+    color:#fff;display:grid;place-items:center;padding:0;touch-action:none;transition:transform .05s}
+  .btn svg{width:30px;height:30px;pointer-events:none}
+  .btn.on{background:rgba(255,255,255,.32);transform:scale(.93)}
+  .btn.jump{width:92px;height:92px;background:rgba(245,134,42,.9);border-color:#ffb36b}
+  .btn.jump svg{width:38px;height:38px}
+  .btn.jump.on{background:#ff9a45}
+
+  @media (orientation:landscape) and (max-height:520px){
+    #controls{position:absolute;left:0;right:0;bottom:0;height:auto;padding:0 22px calc(14px + var(--safe-bottom));
+      background:none;border:0;pointer-events:none;align-items:flex-end}
+    .btn{pointer-events:auto;opacity:.75;width:64px;height:64px}
+    .btn.jump{width:78px;height:78px}
+    #heroPreview{display:none}
+    .card{padding:12px 14px}
+  }
+  @media (hover:hover) and (pointer:fine){ #controls{display:none} }
+</style>
+</head>
+<body>
+<div id="app">
+  <div id="stage">
+    <canvas id="game"></canvas>
+    <div id="hud">
+      <a class="hbtn kit-back" href="../../index.html" aria-label="Все игры">‹</a>
+      <div class="stat"><span class="coin-ico"></span><span id="hCoins">0</span></div>
+      <div class="stat">🦊<span id="hLives">3</span></div>
+      <div class="stat"><span id="hScore">000000</span></div>
+      <div class="grow"></div>
+      <div class="stat" id="timeBox">⏱<span id="hTime">300</span></div>
+      <button class="hbtn" id="bSound" aria-label="Звук">🔊</button>
+      <button class="hbtn" id="bPause" aria-label="Пауза">⏸</button>
+    </div>
+    <div id="overlay" class="show">
+      <div class="card">
+        <canvas id="heroPreview" width="16" height="16"></canvas>
+        <h1 id="ovTitle">Приключения лисёнка</h1>
+        <div id="ovBody"></div>
+        <div id="ovStats"></div>
+        <button class="btn-main" id="ovBtn">Играть</button>
+        <button class="btn-main btn-sec hidden" id="ovBtn2">Начать заново</button>
+        <a class="btn-link" href="../../index.html">← Все игры</a>
+      </div>
+    </div>
+  </div>
+  <div id="controls">
+    <div class="pad">
+      <button class="btn" data-k="left" aria-label="Влево"><svg viewBox="0 0 24 24"><path d="M16 4 L5 12 L16 20 Z" fill="currentColor"/></svg></button>
+      <button class="btn" data-k="right" aria-label="Вправо"><svg viewBox="0 0 24 24"><path d="M8 4 L19 12 L8 20 Z" fill="currentColor"/></svg></button>
+    </div>
+    <button class="btn jump" data-k="jump" aria-label="Прыжок"><svg viewBox="0 0 24 24"><path d="M3 17 L12 6 L21 17 Z" fill="currentColor"/></svg></button>
+  </div>
+</div>
+
+<script>
+(() => {
+'use strict';
+
+/* =====================================================================
+   1. Telegram WebApp интеграцияси
+   ===================================================================== */
+const Kit = window.Kit;
+const userName = (Kit.user && Kit.user.first_name) || '';
+const haptic = Kit.haptic;
+function lsGet(k) { return Kit.lsGet(k); }
+function lsSet(k, v) { Kit.lsSet(k, v); }
+
+function tgInit() {
+  Kit.init({
+    header: '#4fb4ff', bg: '#2a1d12', bottomBar: '#2a1d12', back: Kit.HOME,
+    onResize: resize, onPause: () => { if (state === 'play') pause(); }
+  });
+}
+
+/* =====================================================================
+   2. DOM ва асосий ўзгармаслар
+   ===================================================================== */
+const $ = id => document.getElementById(id);
+const stage = $('stage'), canvas = $('game'), ctx = canvas.getContext('2d');
+const overlay = $('overlay'), ovTitle = $('ovTitle'), ovBody = $('ovBody'), ovStats = $('ovStats');
+const ovBtn = $('ovBtn'), ovBtn2 = $('ovBtn2');
+const hCoins = $('hCoins'), hLives = $('hLives'), hScore = $('hScore'), hTime = $('hTime'), timeBox = $('timeBox');
+const bSound = $('bSound'), bPause = $('bPause');
+
+const TS = 16, H = 15, W = 232;                 // плитка ўлчами, харита баландлиги/кенглиги (плиткада)
+const GRAV = 1100, GRAV_HOLD = 650, JUMPV = 330, MAXV = 118, MAXFALL = 420;
+const STEP = 1 / 60, MIN_VIEW_W = 192, START_TIME = 300, START_LIVES = 3;
+const SOLID = new Set(['#', 'B', 'Q', 'H', 'M', 'U', 'X']);
+const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
+const overlap = (a, b) => a.x < b.x + b.w && a.x + a.w > b.x && a.y < b.y + b.h && a.y + a.h > b.y;
+
+/* =====================================================================
+   3. Пиксел-арт спрайтлар (ҳаммаси кодда чизилади, расм файллари йўқ)
+   ===================================================================== */
+function cv(w, h) { const c = document.createElement('canvas'); c.width = w; c.height = h; return c; }
+function tile(fn) { const c = cv(16, 16); fn(c.getContext('2d')); return c; }
+function paint(x, rows, pal, ox = 0, oy = 0) {
+  for (let j = 0; j < rows.length; j++)
+    for (let i = 0; i < rows[j].length; i++) {
+      const col = pal[rows[j][i]];
+      if (col) { x.fillStyle = col; x.fillRect(ox + i, oy + j, 1, 1); }
+    }
+}
+function sprite(rows, pal) { const c = cv(rows[0].length, rows.length); paint(c.getContext('2d'), rows, pal); return c; }
+const FLIPS = new Map();
+function flipped(c) {
+  let f = FLIPS.get(c);
+  if (!f) { f = cv(c.width, c.height); const x = f.getContext('2d'); x.translate(c.width, 0); x.scale(-1, 1); x.drawImage(c, 0, 0); FLIPS.set(c, f); }
+  return f;
+}
+function rng(seed) {
+  return function () {
+    seed |= 0; seed = seed + 0x6D2B79F5 | 0;
+    let t = Math.imul(seed ^ seed >>> 15, 1 | seed);
+    t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t;
+    return ((t ^ t >>> 14) >>> 0) / 4294967296;
+  };
+}
+
+// --- Қаҳрамон: тулкича (ўнгга қараган) ---
+const FOX_PAL = { k: '#2b1a12', o: '#f5862a', d: '#b5541a', w: '#fff3e0', e: '#151515', b: '#2f7de1' };
+const FOX_TOP = [
+  "................",
+  "....k....k......",
+  "...kok..kok.....",
+  "...koookkooook..",
+  "..koooooooooook.",
+  "..koooooooeoook.",
+  "..koooooooeowwwk",
+  "..koooooowwwwwk.",
+  "...kooowwwwwwk..",
+  "....kbbbbbbbk...",
+  "kk..kobwwwook...",
+  "kok.koowwwook...",
+  ".kokooowwwook...",
+  "..kooooooook....",
+];
+const FOX = {
+  idle: sprite(FOX_TOP.concat(["....kdk..kdk....", "....kkk..kkk...."]), FOX_PAL),
+  run1: sprite(FOX_TOP.concat(["...kdk....kdk...", "...kk......kk..."]), FOX_PAL),
+  run2: sprite(FOX_TOP.concat([".....kdkkdk.....", ".....kkkkkk....."]), FOX_PAL),
+  jump: sprite(FOX_TOP.concat(["...kdk...kdk....", "................"]), FOX_PAL),
+};
+
+// --- Шилимшиқ (устидан босиб енгилади) ---
+const SLIME = sprite([
+  "................", "................", "................", "................",
+  "................", "................",
+  "......kkkk......",
+  "....kkppppkk....",
+  "...kplppppppk...",
+  "..kpllpppppppk..",
+  "..kppwwppwwppk..",
+  "..kppweppweppk..",
+  ".kppppppppppppk.",
+  ".kppppppppppppk.",
+  ".kdppppppppppdk.",
+  "..kkkkkkkkkkkk..",
+], { k: '#2a1440', p: '#9d5ce6', l: '#d3a6ff', w: '#ffffff', e: '#1b1b1b', d: '#6d36b0' });
+
+// --- Тиканли кирпи (устидан босиб бўлмайди) ---
+const SPIKY_PAL = { k: '#2b1a12', s: '#6b6e80', h: '#8a5a2e', f: '#f0c9a0', e: '#111111', n: '#111111', d: '#5e3a1a' };
+const SPIKY_TOP = [
+  "................", "................", "................", "................", "................",
+  "...k.k.k.k.k....",
+  "..ksksksksksk...",
+  ".ksssssssssssk..",
+  "ksssssssssssffk.",
+  "kssssssssssfefk.",
+  "khhhhhhhhhhffffn",
+  "khhhhhhhhhhfffk.",
+  ".khhhhhhhhhhhk..",
+  "..kkhhhhhhhhk...",
+];
+const SPIKY_A = sprite(SPIKY_TOP.concat(["...kdk....kdk...", "...kkk....kkk..."]), SPIKY_PAL);
+const SPIKY_B = sprite(SPIKY_TOP.concat(["....kdk..kdk....", "....kkk..kkk...."]), SPIKY_PAL);
+
+// --- Юрак (қалқон) ---
+const HEART = sprite([
+  ".kkk...kkk.",
+  "krrrk.krrrk",
+  "krwrrkrrrrk",
+  "kwrrrrrrrrk",
+  "krrrrrrrrrk",
+  ".krrrrrrrk.",
+  "..krrrrrk..",
+  "...krrrk...",
+  "....krk....",
+  ".....k.....",
+], { k: '#5a0f1a', r: '#ff4d6d', w: '#ffd0da' });
+
+// --- Танга (4 кадрли айланиш) ---
+function makeCoin(w) {
+  return tile(x => {
+    const h = 12, top = 2, cx = 8;
+    for (let j = 0; j < h; j++) {
+      const t = (j + 0.5 - h / 2) / (h / 2);
+      const hw = (w / 2) * Math.sqrt(Math.max(0, 1 - t * t));
+      let x0 = Math.round(cx - hw), x1 = Math.round(cx + hw);
+      if (x1 - x0 < 1) { x0 = cx - 1; x1 = cx; }
+      x.fillStyle = '#8a5a00'; x.fillRect(x0, top + j, x1 - x0, 1);
+      if (x1 - x0 > 2 && j > 0 && j < h - 1) { x.fillStyle = '#ffd23f'; x.fillRect(x0 + 1, top + j, x1 - x0 - 2, 1); }
+    }
+    if (w >= 7) { x.fillStyle = '#fff3a8'; x.fillRect(cx - Math.floor(w / 2) + 2, top + 3, 1, 5); }
+    if (w >= 10) { x.fillStyle = '#e8b000'; x.fillRect(cx, top + 3, 1, 6); }
+  });
+}
+const COIN = [makeCoin(10), makeCoin(7), makeCoin(3), makeCoin(7)];
+
+// --- Плиткалар ---
+const T = {};
+(function buildTiles() {
+  const r = rng(7);
+  const dirt = x => {
+    x.fillStyle = '#b0693a'; x.fillRect(0, 0, 16, 16);
+    for (let i = 0; i < 9; i++) { x.fillStyle = '#8e4f27'; x.fillRect((r() * 15) | 0, (r() * 15) | 0, 2, 1); }
+    for (let i = 0; i < 5; i++) { x.fillStyle = '#c98250'; x.fillRect((r() * 15) | 0, (r() * 15) | 0, 1, 1); }
+  };
+  T.ground = tile(x => dirt(x));
+  T.groundTop = tile(x => {
+    dirt(x);
+    x.fillStyle = '#5bbf4a'; x.fillRect(0, 0, 16, 4);
+    for (let i = 0; i < 16; i++) if (i % 4 < 2) x.fillRect(i, 4, 1, 1);
+    x.fillStyle = '#3f9a35';
+    for (let i = 0; i < 16; i++) if (i % 5 === 2) x.fillRect(i, 5, 1, 1);
+    x.fillStyle = '#8ee070'; x.fillRect(0, 0, 16, 1);
+  });
+  T.brick = tile(x => {
+    x.fillStyle = '#6e2a12'; x.fillRect(0, 0, 16, 16);
+    for (let b = 0; b < 4; b++) {
+      const y = b * 4, off = (b % 2) ? 4 : 0;
+      for (let k = -1; k < 2; k++) {
+        const bx = off + k * 8, x0 = Math.max(0, bx + 1), x1 = Math.min(16, bx + 8);
+        if (x1 <= x0) continue;
+        x.fillStyle = '#c0542b'; x.fillRect(x0, y, x1 - x0, 3);
+        x.fillStyle = '#e07a4a'; x.fillRect(x0, y, x1 - x0, 1);
+      }
+    }
+  });
+  const bonus = shine => tile(x => {
+    x.fillStyle = '#8a5200'; x.fillRect(0, 0, 16, 16);
+    x.fillStyle = '#f0a92a'; x.fillRect(1, 1, 14, 14);
+    x.fillStyle = '#ffd76a'; x.fillRect(1, 1, 14, 1); x.fillRect(1, 1, 1, 14);
+    x.fillStyle = '#c47a10'; x.fillRect(1, 14, 14, 1); x.fillRect(14, 1, 1, 14);
+    x.fillStyle = '#8a5200'; [[3, 3], [12, 3], [3, 12], [12, 12]].forEach(([a, b]) => x.fillRect(a, b, 1, 1));
+    paint(x, ["..cc..", ".cCCc.", "cCwCCc", "cCCCCc", ".cCCc.", "..cc.."],
+      { c: '#1f7fae', C: shine ? '#b8f6ff' : '#5fd8ff', w: '#ffffff' }, 5, 5);
+  });
+  T.bonus1 = bonus(false); T.bonus2 = bonus(true);
+  T.used = tile(x => {
+    x.fillStyle = '#4a3624'; x.fillRect(0, 0, 16, 16);
+    x.fillStyle = '#8d6e52'; x.fillRect(1, 1, 14, 14);
+    x.fillStyle = '#a8876a'; x.fillRect(1, 1, 14, 1); x.fillRect(1, 1, 1, 14);
+    x.fillStyle = '#6d523b'; x.fillRect(1, 14, 14, 1); x.fillRect(14, 1, 1, 14);
+    x.fillStyle = '#4a3624'; [[3, 3], [12, 3], [3, 12], [12, 12]].forEach(([a, b]) => x.fillRect(a, b, 1, 1));
+  });
+  T.stone = tile(x => {
+    x.fillStyle = '#5c5c6e'; x.fillRect(0, 0, 16, 16);
+    x.fillStyle = '#9a9aab'; x.fillRect(0, 0, 15, 15);
+    x.fillStyle = '#c9c9d6'; x.fillRect(0, 0, 15, 2); x.fillRect(0, 0, 2, 15);
+    x.fillStyle = '#7d7d90'; x.fillRect(5, 6, 4, 1); x.fillRect(8, 7, 1, 3); x.fillRect(9, 9, 3, 1);
+  });
+  T.plank = tile(x => {
+    x.fillStyle = '#6b4220'; x.fillRect(0, 0, 16, 6);
+    x.fillStyle = '#c58a4a'; x.fillRect(0, 1, 16, 4);
+    x.fillStyle = '#e3aa6a'; x.fillRect(0, 1, 16, 1);
+    x.fillStyle = '#6b4220'; x.fillRect(3, 3, 1, 1); x.fillRect(12, 3, 1, 1); x.fillRect(15, 1, 1, 4);
+  });
+  T.spikes = tile(x => {
+    const widths = [1, 1, 2, 2, 3, 3, 4, 4];
+    for (let k = 0; k < 4; k++)
+      for (let j = 0; j < 8; j++) {
+        const w = widths[j], x0 = k * 4 + 2 - Math.ceil(w / 2);
+        x.fillStyle = '#8a8aa0'; x.fillRect(x0, 8 + j, w, 1);
+        x.fillStyle = '#e0e0ee'; x.fillRect(x0, 8 + j, 1, 1);
+      }
+    x.fillStyle = '#5c5c6e'; x.fillRect(0, 15, 16, 1);
+  });
+})();
+
+// --- Кичик пиксел шрифт (очколар учун) ---
+const FONT = {
+  '0': '111101101101111', '1': '010110010010111', '2': '111001111100111', '3': '111001111001111',
+  '4': '101101111001001', '5': '111100111001111', '6': '111100111101111', '7': '111001001001001',
+  '8': '111101111101111', '9': '111101111001111', '+': '000010111010000',
+  'U': '101101101101111', 'P': '111101111100100'
+};
+function drawText(s, x, y, col) {
+  const x0 = Math.round(x - (s.length * 4 - 1) / 2), y0 = Math.round(y);
+  for (let pass = 0; pass < 2; pass++) {
+    ctx.fillStyle = pass ? col : '#000000';
+    const d = pass ? 0 : 1;
+    for (let n = 0; n < s.length; n++) {
+      const g = FONT[s[n]]; if (!g) continue;
+      for (let i = 0; i < 15; i++) if (g[i] === '1') ctx.fillRect(x0 + n * 4 + (i % 3) + d, y0 + ((i / 3) | 0) + d, 1, 1);
+    }
+  }
+}
+
+/* =====================================================================
+   4. Овоз (WebAudio, оддий синтез)
+   ===================================================================== */
+let actx = null, muted = lsGet('fox_muted') === '1';
+function audioUnlock() {
+  try {
+    if (!actx) { const AC = window.AudioContext || window.webkitAudioContext; if (AC) actx = new AC(); }
+    if (actx && actx.state === 'suspended') actx.resume();
+  } catch (e) {}
+}
+function tone(f, d, type, vol, f2, delay) {
+  if (!actx || muted) return;
+  try {
+    const t = actx.currentTime + (delay || 0);
+    const o = actx.createOscillator(), g = actx.createGain();
+    o.type = type || 'square';
+    o.frequency.setValueAtTime(f, t);
+    if (f2) o.frequency.exponentialRampToValueAtTime(f2, t + d);
+    g.gain.setValueAtTime(vol || 0.06, t);
+    g.gain.exponentialRampToValueAtTime(0.0001, t + d);
+    o.connect(g); g.connect(actx.destination);
+    o.start(t); o.stop(t + d + 0.03);
+  } catch (e) {}
+}
+const SFX = {
+  jump: () => tone(300, 0.16, 'square', 0.05, 620),
+  coin: () => { tone(988, 0.06, 'square', 0.05); tone(1319, 0.2, 'square', 0.05, 0, 0.06); },
+  stomp: () => tone(260, 0.14, 'triangle', 0.14, 70),
+  bump: () => tone(130, 0.08, 'square', 0.06, 90),
+  brk: () => { tone(180, 0.12, 'sawtooth', 0.07, 50); tone(90, 0.14, 'square', 0.05, 40, 0.03); },
+  power: () => [523, 659, 784, 1047].forEach((f, i) => tone(f, 0.1, 'square', 0.05, 0, i * 0.07)),
+  hurt: () => tone(440, 0.3, 'sawtooth', 0.06, 110),
+  die: () => [494, 392, 330, 262, 196].forEach((f, i) => tone(f, 0.14, 'square', 0.06, 0, i * 0.12)),
+  win: () => [523, 659, 784, 1047, 784, 1047].forEach((f, i) => tone(f, 0.13, 'square', 0.05, 0, i * 0.1)),
+  check: () => { tone(660, 0.08, 'square', 0.05); tone(880, 0.14, 'square', 0.05, 0, 0.08); },
+  tick: () => tone(1500, 0.03, 'square', 0.025),
+};
+
+/* =====================================================================
+   5. Даража (харита кодда қурилади — ўзгартириш осон)
+   Белгилар: # ер, B ғишт, Q олмос блок (танга), M олмос блок (5 танга),
+   H олмос блок (юрак), X тош, = тахта (пастдан ўтиб бўлади), ^ тикан,
+   o танга, e шилимшиқ, s кирпи, P старт, C назорат нуқтаси, G портал
+   ===================================================================== */
+function buildLevel() {
+  const g = []; for (let r = 0; r < H; r++) g.push(new Array(W).fill(' '));
+  const set = (x, y, ch) => { if (x >= 0 && x < W && y >= 0 && y < H) g[y][x] = ch; };
+  const ground = (a, b) => { for (let x = a; x <= b; x++) { set(x, 13, '#'); set(x, 14, '#'); } };
+  const row = (x, y, s) => { for (let i = 0; i < s.length; i++) if (s[i] !== ' ') set(x + i, y, s[i]); };
+  const col = (x, y0, y1, ch) => { for (let y = y0; y <= y1; y++) set(x, y, ch); };
+  const up = (x, n) => { for (let i = 0; i < n; i++) col(x + i, 12 - i, 12, 'X'); };
+  const down = (x, n) => { for (let i = 0; i < n; i++) col(x + i, 12 - (n - 1 - i), 12, 'X'); };
+
+  // 1-қисм: танишув
+  ground(0, 44);
+  set(3, 12, 'P');
+  row(6, 10, 'ooo');
+  set(12, 9, 'Q');
+  row(16, 9, 'BQBHB');
+  set(18, 5, 'Q');
+  col(24, 11, 12, 'X');
+  set(29, 12, 'e');
+  col(33, 10, 12, 'X'); set(33, 8, 'o');
+  set(38, 12, 'e');
+  row(40, 9, 'ooo');
+  // жарлик 45-47
+  ground(48, 70);
+  row(50, 10, '====');
+  row(55, 7, '====');
+  row(55, 6, 'oooo');
+  set(60, 12, 's');
+  row(62, 9, 'BBMBB');
+  set(66, 12, 'e'); set(69, 12, 'e');
+  // жарлик 71-73
+  ground(74, 128);
+  up(78, 4); col(82, 9, 12, 'X'); down(83, 4);
+  row(81, 6, 'ooo');
+  row(90, 12, '^^^');
+  row(90, 9, 'ooo');
+  set(96, 12, 'e'); set(99, 12, 's');
+  set(102, 12, 'C');
+  row(106, 9, 'BBBQBBB');
+  row(108, 5, 'oHo');
+  set(110, 12, 'e'); set(113, 12, 'e');
+  col(117, 11, 12, 'X'); set(119, 12, 'e');
+  col(121, 10, 12, 'X'); set(123, 12, 's');
+  col(125, 9, 12, 'X'); set(125, 8, 'o');
+  // жарлик 129-135 (ўртада тахта)
+  row(131, 10, '===');
+  row(131, 7, 'ooo');
+  ground(136, 172);
+  row(139, 9, 'QBQ');
+  row(146, 12, '^^');
+  row(146, 9, 'oo');
+  row(150, 10, 'BBB');
+  row(154, 7, 'BBBBB');
+  row(154, 6, 'o o o');
+  set(156, 3, 'M');
+  set(163, 12, 'e'); set(166, 12, 'e'); set(169, 12, 's');
+  // жарлик 173-175
+  ground(176, W - 1);
+  row(180, 9, 'BQB');
+  row(185, 9, 'ooooooo');
+  set(186, 12, 'e'); set(189, 12, 'e'); set(192, 12, 'e');
+  up(198, 8); col(206, 5, 12, 'X');
+  row(204, 3, 'ooo');
+  set(214, 12, 'G');
+  return g;
+}
+
+/* =====================================================================
+   6. Ўйин ҳолати
+   ===================================================================== */
+let grid, coins, enemies, hearts, particles, pops, popTexts, bumps, multi, checkpoint, goal, startPos;
+let player = null, camX = 0, score = 0, coinCount = 0, lives = START_LIVES, timeLeft = START_TIME;
+let state = 'menu', best = 0, gTime = 0, winT = 0, bonusLeft = 0, tickN = 0, newBest = false;
+let viewW = 256, viewH = 240, skyGrad = null, CLOUDS = [];
+
+function tileAt(c, r) { if (r < 0 || r >= H) return ' '; if (c < 0 || c >= W) return 'X'; return grid[r][c]; }
+function solidAt(c, r) { return SOLID.has(tileAt(c, r)); }
+function floorAt(c, r) { const t = tileAt(c, r); return SOLID.has(t) || t === '='; }
+
+function makeEnemy(type, c, r) {
+  return {
+    type, x: c * TS + 1, y: r * TS + 6, w: 14, h: 10, vx: 0, vy: 0, dir: -1,
+    speed: type === 'slime' ? 28 : 22, alive: true, active: false, dead: 0, flip: false, squash: false,
+    anim: Math.random() * 2, onGround: false, prevBottom: r * TS + 16
+  };
+}
+
+function loadLevel() {
+  grid = buildLevel();
+  coins = []; enemies = []; hearts = []; particles = []; pops = []; popTexts = []; bumps = []; multi = {};
+  checkpoint = null; goal = null; startPos = { x: 3 * TS + 3, y: 12 * TS + 2 };
+  for (let r = 0; r < H; r++) for (let c = 0; c < W; c++) {
+    const ch = grid[r][c];
+    if (ch === 'o') { coins.push({ x: c * TS + 3, y: r * TS + 2, w: 10, h: 12, taken: false }); grid[r][c] = ' '; }
+    else if (ch === 'e' || ch === 's') { enemies.push(makeEnemy(ch === 'e' ? 'slime' : 'spiky', c, r)); grid[r][c] = ' '; }
+    else if (ch === 'P') { startPos = { x: c * TS + 3, y: r * TS + 2 }; grid[r][c] = ' '; }
+    else if (ch === 'C') { checkpoint = { x: c * TS, y: r * TS, active: false }; grid[r][c] = ' '; }
+    else if (ch === 'G') { goal = { x: c * TS, y: (r - 2) * TS, w: 32, h: 48 }; grid[r][c] = ' '; }
+    else if (ch === 'M') { multi[c + ',' + r] = 5; }
+  }
+}
+
+function spawnPlayer() {
+  const s = (checkpoint && checkpoint.active) ? { x: checkpoint.x + 3, y: checkpoint.y + 2 } : startPos;
+  player = {
+    x: s.x, y: s.y, w: 10, h: 14, vx: 0, vy: 0, face: 1, onGround: false, coyote: 0, jumpBuf: 0,
+    jumping: false, dead: false, deadT: 0, invuln: 0, shield: false, anim: 0, combo: 0, prevBottom: s.y + 14
+  };
+  timeLeft = START_TIME;
+  camX = clamp(player.x - viewW * 0.42, 0, W * TS - viewW);
+}
+
+function newGame() {
+  loadLevel();
+  score = 0; coinCount = 0; lives = START_LIVES; winT = 0; newBest = false;
+  spawnPlayer();
+}
+
+/* =====================================================================
+   7. Бошқарув (клавиатура + сенсор)
+   ===================================================================== */
+const kb = { left: false, right: false, jump: false }, tc = { left: false, right: false, jump: false };
+const input = { left: () => kb.left || tc.left, right: () => kb.right || tc.right, jump: () => kb.jump || tc.jump };
+function pressJump() { if (state === 'play' && player && !player.dead) player.jumpBuf = 0.13; }
+
+const KEYS = { ArrowLeft: 'left', KeyA: 'left', ArrowRight: 'right', KeyD: 'right', ArrowUp: 'jump', KeyW: 'jump', Space: 'jump', KeyZ: 'jump' };
+addEventListener('keydown', e => {
+  const k = KEYS[e.code];
+  if (k) {
+    e.preventDefault();
+    if (k === 'jump' && !kb.jump) pressJump();
+    kb[k] = true; audioUnlock(); return;
+  }
+  if (e.code === 'KeyP' || e.code === 'Escape') { if (state === 'play') pause(); else if (state === 'pause') resume(); }
+  if (e.code === 'Enter' && overlay.classList.contains('show')) { e.preventDefault(); ovBtn.click(); }
+});
+addEventListener('keyup', e => { const k = KEYS[e.code]; if (k) kb[k] = false; });
+addEventListener('blur', () => { kb.left = kb.right = kb.jump = false; });
+
+// Сенсор: ҳар бир бармоқ алоҳида кузатилади, бармоқни тугмадан тугмага суриш ҳам ишлайди
+const controls = $('controls');
+const tbtns = [...controls.querySelectorAll('.btn')];
+const pointers = new Map();
+function refreshTouch() {
+  const st = { left: false, right: false, jump: false };
+  for (const p of pointers.values())
+    for (const b of tbtns) {
+      const r = b.getBoundingClientRect(), pad = 12;
+      if (p.x >= r.left - pad && p.x <= r.right + pad && p.y >= r.top - pad && p.y <= r.bottom + pad) st[b.dataset.k] = true;
+    }
+  for (const b of tbtns) b.classList.toggle('on', st[b.dataset.k]);
+  if (st.jump && !tc.jump) pressJump();
+  tc.left = st.left; tc.right = st.right; tc.jump = st.jump;
+}
+controls.addEventListener('pointerdown', e => {
+  e.preventDefault(); audioUnlock();
+  pointers.set(e.pointerId, { x: e.clientX, y: e.clientY }); refreshTouch();
+});
+addEventListener('pointermove', e => {
+  if (pointers.has(e.pointerId)) { pointers.set(e.pointerId, { x: e.clientX, y: e.clientY }); refreshTouch(); }
+});
+['pointerup', 'pointercancel'].forEach(t => addEventListener(t, e => { if (pointers.delete(e.pointerId)) refreshTouch(); }));
+addEventListener('contextmenu', e => e.preventDefault());
+
+/* =====================================================================
+   8. Физика ва тўқнашувлар
+   ===================================================================== */
+function collideX(e) {
+  const top = Math.floor(e.y / TS), bot = Math.floor((e.y + e.h - 0.01) / TS);
+  if (e.vx > 0) {
+    const c = Math.floor((e.x + e.w) / TS);
+    for (let r = top; r <= bot; r++) if (solidAt(c, r)) { e.x = c * TS - e.w; e.vx = 0; return true; }
+  } else if (e.vx < 0) {
+    const c = Math.floor(e.x / TS);
+    for (let r = top; r <= bot; r++) if (solidAt(c, r)) { e.x = (c + 1) * TS; e.vx = 0; return true; }
+  }
+  return false;
+}
+
+function collideY(e, isPlayer) {
+  const l = Math.floor(e.x / TS), r = Math.floor((e.x + e.w - 0.01) / TS);
+  if (e.vy >= 0) {
+    const row = Math.floor((e.y + e.h) / TS);
+    for (let c = l; c <= r; c++) {
+      const t = tileAt(c, row);
+      if (SOLID.has(t) || (t === '=' && e.prevBottom <= row * TS + 0.5)) {
+        e.y = row * TS - e.h; e.vy = 0; e.onGround = true; return;
+      }
+    }
+  } else {
+    const row = Math.floor(e.y / TS);
+    const sl = solidAt(l, row), sr = solidAt(r, row);
+    if (!sl && !sr) return;
+    // Бурчакка салгина тегса — бошни урмасдан ён томонга сурамиз (ўйин қулайроқ бўлади)
+    if (isPlayer && l !== r && sl !== sr) {
+      if (sl) { if ((l + 1) * TS - e.x <= 4) { e.x = (l + 1) * TS; return; } }
+      else if (e.x + e.w - r * TS <= 4) { e.x = r * TS - e.w; return; }
+    }
+    e.y = (row + 1) * TS; e.vy = 0;
+    if (isPlayer) {
+      const c = (sl && sr) ? ((e.x + e.w / 2) < (l + 1) * TS ? l : r) : (sl ? l : r);
+      e.jumping = false;
+      bumpTile(c, row);
+    }
+  }
+}
+
+function addScore(n, x, y) { score += n; if (x != null) popTexts.push({ x, y, text: String(n), t: 0 }); }
+
+function oneUp(x, y) { lives++; popTexts.push({ x, y, text: '1UP', t: 0 }); SFX.power(); haptic('success'); }
+
+function collectCoin(x, y) {
+  coinCount++; score += 100; SFX.coin();
+  if (coinCount % 50 === 0) oneUp(x, y - 10);
+}
+
+function bumpTile(c, r) {
+  const t = tileAt(c, r);
+  if (t === 'B') {
+    grid[r][c] = ' ';
+    for (let i = 0; i < 4; i++) particles.push({
+      x: c * TS + (i % 2) * 8 + 2, y: r * TS + (i < 2 ? 2 : 9), vx: (i % 2 ? 1 : -1) * (50 + Math.random() * 30),
+      vy: i < 2 ? -280 : -190, g: 1000, t: 0, life: 1.2, color: '#c0542b', s: 4
+    });
+    addScore(50); SFX.brk(); haptic('medium'); hitEnemiesAbove(c, r);
+    return;
+  }
+  if (t === 'Q' || t === 'M' || t === 'H') {
+    bumps.push({ c, r, t: 0 });
+    hitEnemiesAbove(c, r);
+    if (t === 'H') {
+      grid[r][c] = 'U';
+      hearts.push({ x: c * TS + 2.5, y: r * TS, y0: r * TS, baseY: (r - 1) * TS + 3, t: 0, taken: false });
+      SFX.power(); haptic('light');
+    } else {
+      pops.push({ x: c * TS + 3, y: r * TS - 12, vy: -230, t: 0 });
+      popTexts.push({ x: c * TS + 8, y: r * TS - 22, text: '100', t: 0 });
+      collectCoin(c * TS + 8, r * TS); haptic('light');
+      if (t === 'Q') grid[r][c] = 'U';
+      else { const k = c + ',' + r; multi[k]--; if (multi[k] <= 0) grid[r][c] = 'U'; }
+    }
+    return;
+  }
+  SFX.bump();
+}
+
+function hitEnemiesAbove(c, r) {
+  for (const e of enemies) {
+    if (!e.alive) continue;
+    if (Math.abs(e.y + e.h - r * TS) < 3 && e.x + e.w > c * TS && e.x < c * TS + TS) knockEnemy(e);
+  }
+}
+function knockEnemy(e) {
+  e.alive = false; e.flip = true; e.vy = -220; e.vx = (e.dir || 1) * 40; e.dead = 0;
+  addScore(100, e.x + 7, e.y - 6); SFX.stomp();
+}
+
+function hurt() {
+  const p = player;
+  if (p.dead || p.invuln > 0) return;
+  if (p.shield) {
+    p.shield = false; p.invuln = 1.5; p.vy = Math.min(p.vy, -200);
+    SFX.hurt(); haptic('warning'); return;
+  }
+  killPlayer(false);
+}
+function killPlayer(pit) {
+  const p = player; if (p.dead) return;
+  p.dead = true; p.deadT = pit ? 1.0 : 0; p.vx = 0; p.vy = pit ? 0 : -330; p.shield = false;
+  lives--; SFX.die(); haptic('error');
+}
+function afterDeath() {
+  if (lives <= 0) { gameOver(); return; }
+  spawnPlayer(); player.invuln = 1.2;
+}
+
+function updatePlayer(dt) {
+  const p = player;
+  if (p.dead) {
+    p.deadT += dt;
+    if (p.deadT > 0.45) { p.vy = Math.min(p.vy + GRAV * dt, MAXFALL); p.y += p.vy * dt; }
+    if (p.deadT > 2.3) afterDeath();
+    return;
+  }
+  if (p.invuln > 0) p.invuln -= dt;
+
+  const dir = (input.right() ? 1 : 0) - (input.left() ? 1 : 0);
+  if (dir !== 0) {
+    const a = (p.onGround ? 950 : 650) * (Math.sign(p.vx) === -dir ? 2 : 1);
+    p.vx += dir * a * dt; p.face = dir;
+  } else {
+    const f = (p.onGround ? 1000 : 250) * dt;
+    p.vx = Math.abs(p.vx) <= f ? 0 : p.vx - Math.sign(p.vx) * f;
+  }
+  p.vx = clamp(p.vx, -MAXV, MAXV);
+
+  // Сакраш: "coyote time" ва "jump buffer" — телефонда сакраш аниқ чиқиши учун
+  if (p.onGround) { p.coyote = 0.09; p.combo = 0; } else p.coyote = Math.max(0, p.coyote - dt);
+  if (p.jumpBuf > 0) p.jumpBuf -= dt;
+  if (p.jumpBuf > 0 && p.coyote > 0) {
+    p.vy = -JUMPV; p.jumping = true; p.onGround = false; p.coyote = 0; p.jumpBuf = 0; SFX.jump();
+  }
+  if (!input.jump()) p.jumping = false;
+  const g = (p.vy < 0 && p.jumping) ? GRAV_HOLD : GRAV;   // узоқ боссангиз баландроқ сакрайди
+  p.vy = Math.min(p.vy + g * dt, MAXFALL);
+
+  p.x += p.vx * dt; collideX(p);
+  p.prevBottom = p.y + p.h;
+  p.y += p.vy * dt;
+  p.onGround = false;
+  collideY(p, true);
+  p.anim += dt * Math.abs(p.vx) / 14;
+
+  if (p.y > H * TS + 8) { killPlayer(true); return; }
+
+  // Тиканлар
+  const c0 = Math.floor(p.x / TS), c1 = Math.floor((p.x + p.w - 0.01) / TS);
+  const r0 = Math.floor(p.y / TS), r1 = Math.floor((p.y + p.h - 0.01) / TS);
+  for (let r = r0; r <= r1; r++) for (let c = c0; c <= c1; c++)
+    if (tileAt(c, r) === '^' && overlap(p, { x: c * TS + 2, y: r * TS + 9, w: 12, h: 7 })) hurt();
+  if (p.dead) return;
+
+  // Тангалар
+  for (const co of coins) if (!co.taken && overlap(p, co)) {
+    co.taken = true; collectCoin(co.x + 5, co.y);
+    for (let i = 0; i < 4; i++) {
+      const a = i * Math.PI / 2 + 0.6;
+      particles.push({ x: co.x + 5, y: co.y + 6, vx: Math.cos(a) * 60, vy: Math.sin(a) * 60, g: 0, t: 0, life: 0.3, color: '#fff6b0', s: 1 });
+    }
+  }
+  // Юраклар (қалқон)
+  for (const h of hearts) if (!h.taken && h.t > 0.3 && overlap(p, { x: h.x, y: h.y, w: 11, h: 10 })) {
+    h.taken = true;
+    if (p.shield) oneUp(h.x + 5, h.y - 4);
+    else { p.shield = true; addScore(1000, h.x + 5, h.y - 4); SFX.power(); haptic('success'); }
+  }
+  hearts = hearts.filter(h => !h.taken);
+
+  // Назорат нуқтаси
+  if (checkpoint && !checkpoint.active && p.x >= checkpoint.x) { checkpoint.active = true; SFX.check(); haptic('light'); }
+  // Портал
+  if (goal && overlap(p, { x: goal.x + 8, y: goal.y + 12, w: 16, h: 36 })) startWin();
+}
+
+function updateEnemies(dt) {
+  for (const e of enemies) {
+    if (!e.alive) {
+      e.dead += dt;
+      if (e.flip) { e.vy = Math.min(e.vy + GRAV * dt, MAXFALL); e.y += e.vy * dt; e.x += e.vx * dt; }
+      continue;
+    }
+    if (!e.active) { if (e.x < camX + viewW + 24) e.active = true; else continue; }
+    e.anim += dt;
+    e.vx = e.dir * e.speed;
+    e.x += e.vx * dt;
+    if (collideX(e)) e.dir *= -1;
+    e.vy = Math.min(e.vy + GRAV * dt, MAXFALL);
+    e.prevBottom = e.y + e.h;
+    e.y += e.vy * dt; e.onGround = false;
+    collideY(e, false);
+    if (e.onGround) {   // жарлик четида орқага қайтади
+      const fx = e.dir > 0 ? e.x + e.w + 1 : e.x - 1;
+      if (!floorAt(Math.floor(fx / TS), Math.floor((e.y + e.h + 1) / TS))) e.dir *= -1;
+    }
+    if (e.y > H * TS + 32) { e.alive = false; e.dead = 99; }
+  }
+  // Душманлар бир-бирига урилса орқага қайтади
+  for (let i = 0; i < enemies.length; i++) {
+    const a = enemies[i]; if (!a.alive || !a.active) continue;
+    for (let j = i + 1; j < enemies.length; j++) {
+      const b = enemies[j]; if (!b.alive || !b.active) continue;
+      if (overlap(a, b)) { if (a.x < b.x) { a.dir = -1; b.dir = 1; } else { a.dir = 1; b.dir = -1; } }
+    }
+  }
+  enemies = enemies.filter(e => e.alive || (e.flip ? e.y < H * TS + 64 : e.dead < 0.6));
+
+  // Ўйинчи билан тўқнашув
+  const p = player; if (p.dead) return;
+  for (const e of enemies) {
+    if (!e.alive || !e.active || !overlap(p, e)) continue;
+    if (e.type === 'slime' && p.vy > 0 && p.prevBottom <= e.y + 5) {
+      e.alive = false; e.dead = 0; e.squash = true;
+      const held = input.jump();
+      p.vy = held ? -JUMPV * 0.95 : -230; p.jumping = held;
+      p.combo++;
+      addScore([100, 200, 400, 800, 1000][Math.min(p.combo - 1, 4)], e.x + 7, e.y - 6);
+      SFX.stomp(); haptic('medium');
+    } else hurt();
+  }
+}
+
+function updateFx(dt) {
+  for (const p of particles) { p.t += dt; p.vy += p.g * dt; p.x += p.vx * dt; p.y += p.vy * dt; }
+  particles = particles.filter(p => p.t < p.life);
+  for (const c of pops) { c.t += dt; c.vy += 900 * dt; c.y += c.vy * dt; }
+  pops = pops.filter(c => c.t < 0.42);
+  for (const s of popTexts) { s.t += dt; s.y -= 24 * dt; }
+  popTexts = popTexts.filter(s => s.t < 0.9);
+  for (const b of bumps) b.t += dt;
+  bumps = bumps.filter(b => b.t < 0.18);
+  for (const h of hearts) {
+    h.t += dt;
+    h.y = h.t < 0.35 ? h.y0 + (h.baseY - h.y0) * (h.t / 0.35) : h.baseY + Math.sin((h.t - 0.35) * 4) * 1.5;
+  }
+}
+
+function updateCamera(dt) {
+  const maxX = W * TS - viewW;
+  const target = clamp(player.x + player.w / 2 - viewW * 0.42 + player.face * 10, 0, maxX);
+  camX = clamp(camX + (target - camX) * Math.min(1, dt * 6), 0, maxX);
+}
+
+function startWin() {
+  state = 'winning'; winT = 0; tickN = 0;
+  player.vx = 0; player.vy = 0; player.shield = false;
+  bonusLeft = Math.ceil(timeLeft);
+  SFX.win(); haptic('success');
+}
+function updateWin(dt) {
+  winT += dt;
+  const p = player, k = Math.min(1, dt * 6);
+  p.x += (goal.x + 16 - p.w / 2 - p.x) * k;
+  p.y += (goal.y + 26 - p.h / 2 - p.y) * k;
+  if (winT > 1.0) {
+    if (bonusLeft > 0) {
+      const n = Math.min(bonusLeft, 4);
+      bonusLeft -= n; timeLeft = bonusLeft; score += n * 10;
+      if (++tickN % 4 === 0) SFX.tick();
+    } else if (winT > 1.4) showWin();
+  }
+}
+
+function update(dt) {
+  gTime += dt;
+  if (state === 'winning') { updateWin(dt); updateFx(dt); return; }
+  if (!player.dead) { timeLeft -= dt; if (timeLeft <= 0) { timeLeft = 0; killPlayer(false); } }
+  updatePlayer(dt);
+  updateEnemies(dt);
+  updateFx(dt);
+  updateCamera(dt);
+}
+
+/* =====================================================================
+   9. Чизиш
+   ===================================================================== */
+function resize() {
+  const r = stage.getBoundingClientRect();
+  const cssW = Math.max(1, r.width), cssH = Math.max(1, r.height);
+  const scale = Math.min(cssH / (H * TS), cssW / MIN_VIEW_W);
+  viewW = Math.ceil(cssW / scale); viewH = Math.max(H * TS, Math.ceil(cssH / scale));
+  canvas.width = viewW; canvas.height = viewH;
+  canvas.style.width = (viewW * scale) + 'px'; canvas.style.height = (viewH * scale) + 'px';
+  ctx.imageSmoothingEnabled = false;
+  const groundY = viewH - H * TS + 13 * TS;
+  skyGrad = ctx.createLinearGradient(0, 0, 0, groundY);
+  skyGrad.addColorStop(0, '#3d9df0'); skyGrad.addColorStop(1, '#b6eaff');
+  if (player) camX = clamp(camX, 0, W * TS - viewW);
+}
+
+(function makeClouds() {
+  const r = rng(42);
+  for (let x = -40; x < 1300; x += 70 + r() * 70) CLOUDS.push({ x, y: Math.round(-120 + r() * 190), w: 24 + Math.round(r() * 22) });
+})();
+function drawCloud(x, y, w) {
+  ctx.fillStyle = '#ffffff';
+  ctx.fillRect(x, y + 6, w, 7);
+  ctx.fillRect(x + Math.round(w * 0.15), y + 2, Math.round(w * 0.4), 8);
+  ctx.fillRect(x + Math.round(w * 0.45), y - 2, Math.round(w * 0.35), 10);
+  ctx.fillStyle = '#d9efff'; ctx.fillRect(x + 2, y + 13, w - 4, 2);
+}
+
+function drawFlippedV(img, x, y) {
+  ctx.save(); ctx.translate(x, y + img.height); ctx.scale(1, -1); ctx.drawImage(img, 0, 0); ctx.restore();
+}
+
+function drawPlayer() {
+  const p = player; if (!p) return;
+  if (!p.dead && p.invuln > 0 && Math.floor(gTime * 15) % 2 === 0) return;   // ўлмасликда липиллайди
+  let fr;
+  if (p.dead || !p.onGround) fr = FOX.jump;
+  else if (Math.abs(p.vx) > 8) fr = Math.floor(p.anim) % 2 ? FOX.run1 : FOX.run2;
+  else fr = FOX.idle;
+  const img = p.face < 0 ? flipped(fr) : fr;
+  const x = Math.round(p.x - 3), y = Math.round(p.y - 2);
+  if (state === 'winning' || state === 'won') {
+    const s = Math.max(0, 1 - winT / 0.9); if (s <= 0) return;
+    ctx.save(); ctx.translate(x + 8, y + 8); ctx.rotate(winT * 12); ctx.scale(s, s); ctx.drawImage(img, -8, -8); ctx.restore();
+    return;
+  }
+  if (p.shield) {
+    ctx.save(); ctx.globalAlpha = 0.28 + 0.1 * Math.sin(gTime * 8); ctx.fillStyle = '#7fe7ff';
+    ctx.beginPath(); ctx.arc(x + 8, y + 9, 12, 0, Math.PI * 2); ctx.fill(); ctx.restore();
+  }
+  ctx.drawImage(img, x, y);
+  if (p.shield) {
+    ctx.save(); ctx.globalAlpha = 0.85; ctx.strokeStyle = '#d8fbff'; ctx.lineWidth = 1;
+    ctx.beginPath(); ctx.arc(x + 8, y + 9, 12, 0, Math.PI * 2); ctx.stroke(); ctx.restore();
+  }
+}
+
+function render() {
+  const oy = viewH - H * TS;            // харита пастга текисланади, тепада осмон
+  const groundY = oy + 13 * TS;
+
+  // Осмон, булутлар, тоғлар, тепаликлар (параллакс)
+  ctx.fillStyle = skyGrad; ctx.fillRect(0, 0, viewW, viewH);
+  for (const c of CLOUDS) {
+    const sx = Math.round(c.x - camX * 0.12), sy = oy + c.y;
+    if (sx > viewW || sx + c.w < 0 || sy < -20) continue;
+    drawCloud(sx, sy, c.w);
+  }
+  ctx.fillStyle = '#8cc4ea';
+  for (let sx = 0; sx < viewW; sx++) {
+    const wx = sx + camX * 0.2;
+    const h = 62 + 20 * Math.sin(wx * 0.013) + 12 * Math.sin(wx * 0.031 + 1.7) + 5 * Math.sin(wx * 0.09);
+    ctx.fillRect(sx, (groundY - h) | 0, 1, (h + 1) | 0);
+  }
+  const hillTop = new Array(viewW);
+  ctx.fillStyle = '#6cc46a';
+  for (let sx = 0; sx < viewW; sx++) {
+    const wx = sx + camX * 0.45;
+    const y = (groundY - (30 + 12 * Math.sin(wx * 0.022) + 9 * Math.sin(wx * 0.053 + 0.5))) | 0;
+    hillTop[sx] = y; ctx.fillRect(sx, y, 1, groundY - y);
+  }
+  ctx.fillStyle = '#8fdc7f';
+  for (let sx = 0; sx < viewW; sx++) ctx.fillRect(sx, hillTop[sx], 1, 1);
+
+  ctx.save();
+  ctx.translate(-Math.round(camX), oy);
+  const c0 = Math.max(0, Math.floor(camX / TS) - 1), c1 = Math.min(W - 1, Math.ceil((camX + viewW) / TS) + 1);
+
+  // Юраклар блок орқасидан чиқиб келиши учун плиткалардан олдин чизилади
+  for (const h of hearts) ctx.drawImage(HEART, Math.round(h.x), Math.round(h.y));
+
+  const shine = Math.floor(gTime * 3) % 4 === 0;
+  for (let r = 0; r < H; r++) for (let c = c0; c <= c1; c++) {
+    const t = grid[r][c]; if (t === ' ') continue;
+    let img;
+    switch (t) {
+      case '#': img = (r > 0 && grid[r - 1][c] === '#') ? T.ground : T.groundTop; break;
+      case 'B': img = T.brick; break;
+      case 'Q': case 'H': case 'M': img = shine ? T.bonus2 : T.bonus1; break;
+      case 'U': img = T.used; break;
+      case 'X': img = T.stone; break;
+      case '=': img = T.plank; break;
+      case '^': img = T.spikes; break;
+      default: continue;
+    }
+    let dy = 0;
+    for (const b of bumps) if (b.c === c && b.r === r) dy = -Math.round(Math.sin(b.t / 0.18 * Math.PI) * 5);
+    ctx.drawImage(img, c * TS, r * TS + dy);
+  }
+
+  // Назорат нуқтаси (байроқча)
+  if (checkpoint) {
+    const x = checkpoint.x, base = checkpoint.y + 16;
+    ctx.fillStyle = '#3b3b4a'; ctx.fillRect(x + 4, base - 3, 8, 3);
+    ctx.fillStyle = '#e8e8f0'; ctx.fillRect(x + 7, base - 30, 2, 27);
+    ctx.fillStyle = checkpoint.active ? '#3ddc84' : '#b0b0bc';
+    for (let j = 0; j < 9; j++) {
+      const w = 9 - Math.abs(4 - j) * 2;
+      const wave = checkpoint.active ? Math.round(Math.sin(gTime * 6 + j * 0.6)) : 0;
+      ctx.fillRect(x + 9, base - 30 + j + wave, w, 1);
+    }
+  }
+
+  // Портал (мақсад)
+  if (goal) {
+    const gx = goal.x, gy = goal.y, cx = gx + 16, cy = gy + 28;
+    for (let i = 0; i < 6; i++) {
+      ctx.fillStyle = `hsl(${(260 + i * 18 + gTime * 90) % 360},85%,${68 - i * 8}%)`;
+      ctx.beginPath(); ctx.ellipse(cx, cy, 11 - i * 1.7, 19 - i * 3, 0, 0, Math.PI * 2); ctx.fill();
+    }
+    ctx.fillStyle = '#5c5c6e'; ctx.fillRect(gx, gy + 6, 5, 42); ctx.fillRect(gx + 27, gy + 6, 5, 42); ctx.fillRect(gx - 1, gy + 2, 34, 6);
+    ctx.fillStyle = '#9a9aab'; ctx.fillRect(gx + 1, gy + 7, 3, 41); ctx.fillRect(gx + 28, gy + 7, 3, 41); ctx.fillRect(gx, gy + 3, 32, 4);
+    ctx.fillStyle = '#ffd23f'; ctx.fillRect(gx + 14, gy, 4, 6);
+    if (state === 'play' && gx < camX + viewW + 40 && Math.floor(gTime * 10) % 3 === 0) particles.push({
+      x: cx + (Math.random() - 0.5) * 18, y: cy + 16, vx: 0, vy: -30 - Math.random() * 30, g: 0, t: 0, life: 0.9, color: '#e9c8ff', s: 1
+    });
+  }
+
+  // Тангалар
+  const cf = COIN[Math.floor(gTime * 8) % 4];
+  for (const co of coins) if (!co.taken && co.x > camX - 16 && co.x < camX + viewW) ctx.drawImage(cf, co.x - 3, co.y - 2);
+  for (const c of pops) ctx.drawImage(COIN[Math.floor(c.t * 20) % 4], Math.round(c.x - 3), Math.round(c.y - 2));
+
+  // Душманлар
+  for (const e of enemies) {
+    if (e.x < camX - 32 || e.x > camX + viewW + 32) continue;
+    const sx = Math.round(e.x - 1), sy = Math.round(e.y - 6);
+    if (e.type === 'slime') {
+      if (e.flip) { drawFlippedV(SLIME, sx, sy); continue; }
+      if (e.squash) { ctx.drawImage(SLIME, 0, 6, 16, 10, sx, sy + 10, 16, 6); continue; }
+      const s = Math.round(Math.abs(Math.sin(e.anim * 6)) * 2);
+      ctx.drawImage(SLIME, 0, 0, 16, 16, sx - (s ? 1 : 0), sy + s, 16 + (s ? 2 : 0), 16 - s);
+    } else {
+      const fr = Math.floor(e.anim * 8) % 2 ? SPIKY_B : SPIKY_A;
+      const img = e.dir < 0 ? flipped(fr) : fr;
+      if (e.flip) drawFlippedV(img, sx, sy); else ctx.drawImage(img, sx, sy);
+    }
+  }
+
+  drawPlayer();
+
+  for (const p of particles) { ctx.fillStyle = p.color; ctx.fillRect(Math.round(p.x), Math.round(p.y), p.s, p.s); }
+  for (const s of popTexts) drawText(s.text, s.x, s.y, s.text === '1UP' ? '#7dff7a' : '#ffffff');
+  ctx.restore();
+}
+
+let lastHud = '';
+function updateHUD() {
+  const t = Math.ceil(timeLeft);
+  const key = coinCount + '|' + lives + '|' + score + '|' + t;
+  if (key === lastHud) return;
+  lastHud = key;
+  hCoins.textContent = coinCount;
+  hLives.textContent = Math.max(0, lives);
+  hScore.textContent = String(score).padStart(6, '0');
+  hTime.textContent = t;
+  timeBox.classList.toggle('warn', state === 'play' && t <= 50);
+}
+
+/* =====================================================================
+   10. Экранлар: меню, пауза, ўйин тугади, ғалаба
+   ===================================================================== */
+const isDesktop = matchMedia('(hover:hover) and (pointer:fine)').matches;
+const HELP_HTML =
+  '<b>◀ ▶</b> — бег, <b>▲</b> — прыжок (чем дольше держите, тем выше).<br>' +
+  '🟣 Прыгайте на слаймов сверху, чтобы победить их.<br>' +
+  '🦔 Колючих ежей лучше не трогать вовсе.<br>' +
+  '💎 Бейте снизу по блокам с кристаллом: выпадет монета или щит.<br>' +
+  '🌀 Доберитесь до портала!' +
+  (isDesktop ? '<br>⌨️ ← → или A D, прыжок — Space/↑, пауза — P' : '');
+
+function setOverlay(title, bodyNodes, statsText, btnText, onBtn, btn2Text, onBtn2) {
+  ovTitle.textContent = title;
+  ovBody.innerHTML = '';
+  bodyNodes.forEach(n => ovBody.appendChild(n));
+  ovStats.innerHTML = '';
+  if (statsText) statsText.split('\n').forEach((line, i) => {
+    if (i) ovStats.appendChild(document.createElement('br'));
+    ovStats.appendChild(document.createTextNode(line));
+  });
+  ovBtn.textContent = btnText; ovBtn.onclick = onBtn;
+  if (btn2Text) { ovBtn2.textContent = btn2Text; ovBtn2.onclick = onBtn2; ovBtn2.classList.remove('hidden'); }
+  else ovBtn2.classList.add('hidden');
+  overlay.classList.add('show');
+}
+function para(text, cls, html) {
+  const p = document.createElement('p');
+  if (cls) p.className = cls;
+  if (html) p.innerHTML = html; else p.textContent = text;
+  return p;
+}
+
+function showMenu() {
+  state = 'menu';
+  setOverlay('Приключения лисёнка',
+    [para(userName ? `Привет, ${userName}! 👋` : 'Привет! 👋'), para('', 'help', HELP_HTML)],
+    best > 0 ? `🏆 Лучший результат: ${best}` : '',
+    'Играть', startGame);
+}
+function startGame() {
+  audioUnlock();
+  newGame();
+  overlay.classList.remove('show');
+  state = 'play'; acc = 0; last = performance.now();
+}
+function pause() {
+  if (state !== 'play') return;
+  state = 'pause';
+  setOverlay('Пауза', [], `Очки: ${score}  ·  Монеты: ${coinCount}`, 'Продолжить', resume, 'Начать заново', startGame);
+}
+function resume() {
+  kb.left = kb.right = kb.jump = false;
+  overlay.classList.remove('show');
+  state = 'play'; acc = 0; last = performance.now();
+}
+function saveBest() {
+  newBest = score > best;
+  if (newBest) { best = score; Kit.submitBest('fox', best); }
+}
+function gameOver() {
+  state = 'over'; saveBest();
+  setOverlay('Игра окончена', [para('У лисёнка закончились жизни. Попробуем ещё раз?')],
+    `Очки: ${score}\nМонеты: ${coinCount}\n🏆 Лучший: ${best}${newBest ? '  — новый рекорд!' : ''}`,
+    'Играть снова', startGame);
+}
+function showWin() {
+  state = 'won'; saveBest(); haptic('success');
+  setOverlay('Победа! 🎉', [para('Лисёнок добрался до портала!')],
+    `Очки: ${score}\nМонеты: ${coinCount}\n🏆 Лучший: ${best}${newBest ? '  — новый рекорд!' : ''}`,
+    'Ещё раз', startGame);
+}
+
+bPause.onclick = () => { if (state === 'play') pause(); else if (state === 'pause') resume(); };
+function syncSoundBtn() { bSound.textContent = muted ? '🔇' : '🔊'; }
+bSound.onclick = () => { muted = !muted; lsSet('fox_muted', muted ? '1' : '0'); syncSoundBtn(); audioUnlock(); };
+document.addEventListener('visibilitychange', () => { if (document.hidden && state === 'play') pause(); });
+addEventListener('resize', resize);
+
+/* =====================================================================
+   11. Асосий цикл
+   ===================================================================== */
+let last = performance.now(), acc = 0;
+function frame(now) {
+  requestAnimationFrame(frame);
+  let dt = (now - last) / 1000; last = now;
+  if (!(dt > 0)) dt = 0;
+  if (dt > 0.1) dt = 0.1;
+  if (state === 'play' || state === 'winning') {
+    acc += dt;
+    let n = 0;
+    while (acc >= STEP && n < 6 && (state === 'play' || state === 'winning')) { update(STEP); acc -= STEP; n++; }
+    if (n >= 6) acc = 0;
+  } else gTime += dt;
+  render();
+  updateHUD();
+}
+
+// Ишга тушириш
+tgInit();
+syncSoundBtn();
+$('heroPreview').getContext('2d').drawImage(FOX.idle, 0, 0);
+resize();
+newGame();
+showMenu();
+Kit.getBest('fox').then(v => { best = v; if (state === 'menu') showMenu(); });
+requestAnimationFrame(t => { last = t; resize(); requestAnimationFrame(frame); });
+})();
+</script>
+</body>
+</html>

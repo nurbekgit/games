@@ -1,0 +1,254 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+<title>2048</title>
+<script src="https://telegram.org/js/telegram-web-app.js"></script>
+<script src="../../shared/kit.js"></script>
+<link rel="stylesheet" href="../../shared/game.css">
+<style>
+  :root{--game-bg:#1e2136}
+  #wrap{position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;
+    padding:calc(58px + var(--safe-top)) 12px calc(16px + var(--safe-bottom))}
+  #board{position:relative;background:#2b2f4a;border-radius:16px;box-shadow:0 8px 0 #14172a}
+  .cell{position:absolute;border-radius:10px;background:#363b5c}
+  .tile{position:absolute;left:0;top:0;transition:transform 110ms ease-in-out;will-change:transform}
+  .tile .in{width:100%;height:100%;border-radius:10px;display:grid;place-items:center;font-weight:900;letter-spacing:-.5px}
+  .tile.new .in{animation:appear .18s ease-out}
+  .tile.pop .in{animation:pop .2s ease-out}
+  @keyframes appear{from{transform:scale(0)}to{transform:scale(1)}}
+  @keyframes pop{0%{transform:scale(1)}50%{transform:scale(1.14)}100%{transform:scale(1)}}
+  .hint{margin-top:18px;color:#9aa0c8;font-size:13.5px;text-align:center;max-width:340px}
+  @media (prefers-reduced-motion:reduce){.tile{transition:none}.tile .in{animation:none!important}}
+</style>
+</head>
+<body>
+<div class="hud">
+  <a class="hbtn kit-back" href="../../index.html" aria-label="Все игры">‹</a>
+  <div class="pill">⭐ <span id="hScore">0</span></div>
+  <div class="pill">🏆 <span id="hBest">0</span></div>
+  <div class="grow"></div>
+  <button class="hbtn" id="bUndo" aria-label="Отменить ход" disabled>↶</button>
+  <button class="hbtn" id="bNew" aria-label="Новая игра">⟳</button>
+  <button class="hbtn" id="bSound" aria-label="Звук">🔊</button>
+</div>
+<div id="wrap">
+  <div id="board"></div>
+  <div class="hint" id="hint">Проведите пальцем: одинаковые числа сливаются в одно. Доберитесь до 2048!</div>
+</div>
+<script>
+{
+const Kit = window.Kit, A = Kit.audio;
+const N = 4, SAVE_KEY = 'g2048_state';
+const board = document.getElementById('board');
+const hScore = document.getElementById('hScore'), hBest = document.getElementById('hBest');
+const bUndo = document.getElementById('bUndo');
+
+// Ҳар бир сон учун ранг (фон, ёзув)
+const STYLE = {
+  2: ['#fdf1d6', '#4a3b2a'], 4: ['#fbe0a8', '#4a3b2a'], 8: ['#f9b868', '#fff'], 16: ['#f5924a', '#fff'],
+  32: ['#ee6b4d', '#fff'], 64: ['#e2445c', '#fff'], 128: ['#c94f9e', '#fff'], 256: ['#9b59d0', '#fff'],
+  512: ['#6f63e0', '#fff'], 1024: ['#3f7ee8', '#fff'], 2048: ['#1fb8a6', '#fff']
+};
+let grid, score = 0, best = 0, won = false, nextId = 1, pending = null, undoSnap = null, state = 'play';
+let S = 320, gap = 10, cs = 70;
+
+const pos = i => gap + i * (cs + gap);
+function layout() {
+  const w = document.getElementById('wrap'), st = getComputedStyle(w);
+  const availH = innerHeight - (parseFloat(st.paddingTop) || 58) - (parseFloat(st.paddingBottom) || 16) - 70;
+  S = Math.floor(Math.max(220, Math.min(innerWidth - 24, availH, 480)));
+  gap = Math.round(S * 0.03); cs = (S - gap * (N + 1)) / N;
+  board.style.width = S + 'px'; board.style.height = S + 'px';
+  board.querySelectorAll('.cell').forEach(c => c.remove());
+  for (let r = 0; r < N; r++) for (let c = 0; c < N; c++) {
+    const d = document.createElement('div'); d.className = 'cell';
+    Object.assign(d.style, { width: cs + 'px', height: cs + 'px', left: pos(c) + 'px', top: pos(r) + 'px' });
+    board.prepend(d);
+  }
+  if (grid) eachTile(t => { place(t); paint(t); });
+}
+
+function eachTile(fn) { for (let r = 0; r < N; r++) for (let c = 0; c < N; c++) if (grid[r][c]) fn(grid[r][c]); }
+function place(t) {
+  t.el.style.width = cs + 'px'; t.el.style.height = cs + 'px';
+  t.el.style.transform = `translate(${pos(t.c)}px,${pos(t.r)}px)`;
+}
+function paint(t) {
+  const [bg, fg] = STYLE[t.v] || ['#14161f', '#ffd23f'];
+  const digits = String(t.v).length;
+  t.inn.style.background = bg; t.inn.style.color = fg;
+  t.inn.style.fontSize = (cs * [0.5, 0.5, 0.42, 0.33, 0.27, 0.23][Math.min(digits, 5)]) + 'px';
+  t.inn.style.boxShadow = t.v >= 128 ? `0 0 ${Math.round(cs * 0.25)}px ${bg}88` : 'none';
+  t.inn.textContent = t.v;
+}
+function makeTile(v, r, c, cls) {
+  const el = document.createElement('div'); el.className = 'tile' + (cls ? ' ' + cls : '');
+  const inn = document.createElement('div'); inn.className = 'in'; el.appendChild(inn);
+  board.appendChild(el);
+  const t = { id: nextId++, v, r, c, el, inn };
+  place(t); paint(t);
+  return t;
+}
+function addRandom() {
+  const empty = [];
+  for (let r = 0; r < N; r++) for (let c = 0; c < N; c++) if (!grid[r][c]) empty.push([r, c]);
+  if (!empty.length) return;
+  const [r, c] = empty[(Math.random() * empty.length) | 0];
+  grid[r][c] = makeTile(Math.random() < 0.9 ? 2 : 4, r, c, 'new');
+}
+
+function values() { return grid.map(row => row.map(t => t ? t.v : 0)); }
+function build(vals) {
+  board.querySelectorAll('.tile').forEach(e => e.remove());
+  grid = Array.from({ length: N }, () => Array(N).fill(null));
+  for (let r = 0; r < N; r++) for (let c = 0; c < N; c++) if (vals[r][c]) grid[r][c] = makeTile(vals[r][c], r, c);
+}
+function save() { Kit.lsSet(SAVE_KEY, JSON.stringify({ v: values(), score, won })); }
+
+function newGame() {
+  flush(); saveBest();
+  grid = Array.from({ length: N }, () => Array(N).fill(null));
+  board.querySelectorAll('.tile').forEach(e => e.remove());
+  score = 0; won = false; undoSnap = null; state = 'play';
+  addRandom(); addRandom();
+  hud(); save();
+}
+
+function flush() { if (pending) { clearTimeout(pending.timer); const fn = pending.fn; pending = null; fn(); } }
+
+function move(dir) {
+  if (state !== 'play') return;
+  flush();
+  const [dr, dc] = { left: [0, -1], right: [0, 1], up: [-1, 0], down: [1, 0] }[dir];
+  const rows = [0, 1, 2, 3], cols = [0, 1, 2, 3];
+  if (dr === 1) rows.reverse();
+  if (dc === 1) cols.reverse();
+  const snap = { v: values(), score, won };
+  let moved = false, gained = 0;
+  const merged = new Set(), gone = [];
+  for (const r of rows) for (const c of cols) {
+    const t = grid[r][c]; if (!t) continue;
+    let nr = r, nc = c, target = null;
+    for (;;) {
+      const rr = nr + dr, cc = nc + dc;
+      if (rr < 0 || rr >= N || cc < 0 || cc >= N) break;
+      const o = grid[rr][cc];
+      if (!o) { nr = rr; nc = cc; continue; }
+      if (o.v === t.v && !merged.has(o)) target = o;
+      break;
+    }
+    if (target) {
+      grid[r][c] = null; target.v *= 2; merged.add(target); gained += target.v;
+      t.r = target.r; t.c = target.c; gone.push(t); moved = true;
+    } else if (nr !== r || nc !== c) {
+      grid[r][c] = null; grid[nr][nc] = t; t.r = nr; t.c = nc; moved = true;
+    }
+  }
+  if (!moved) return;
+  undoSnap = snap; bUndo.disabled = false;
+  score += gained;
+  eachTile(t => { t.el.classList.remove('new', 'pop'); place(t); });
+  gone.forEach(t => { t.el.style.zIndex = 0; place(t); });
+  pending = {
+    fn: () => {
+      gone.forEach(t => t.el.remove());
+      merged.forEach(t => { paint(t); void t.el.offsetWidth; t.el.classList.add('pop'); });
+      addRandom(); hud(); save();
+      afterMove(gained);
+    },
+    timer: setTimeout(() => flush(), 115)
+  };
+  if (gained) { A.tone(330 + Math.log2(gained) * 40, 0.08, 'triangle', 0.08); Kit.haptic(gained >= 128 ? 'medium' : 'light'); }
+  else A.tone(220, 0.03, 'triangle', 0.03);
+}
+
+function canMove() {
+  for (let r = 0; r < N; r++) for (let c = 0; c < N; c++) {
+    const t = grid[r][c]; if (!t) return true;
+    if (c < N - 1 && grid[r][c + 1] && grid[r][c + 1].v === t.v) return true;
+    if (r < N - 1 && grid[r + 1][c] && grid[r + 1][c].v === t.v) return true;
+  }
+  return false;
+}
+
+function afterMove() {
+  let max = 0; eachTile(t => { if (t.v > max) max = t.v; });
+  if (!won && max >= 2048) {
+    won = true; save(); saveBest();
+    A.seq([523, 659, 784, 1047, 1319], 0.09, 'square', 0.05, 0.12); Kit.haptic('success');
+    state = 'won';
+    Kit.panel({
+      title: '2048! 🎉', text: 'Отлично! Вы собрали 2048. Продолжите и побьёте свой рекорд?',
+      stats: [`Очки: ${Kit.fmt(score)}`],
+      primary: { label: 'Продолжить', onClick: () => { Kit.panel(null); state = 'play'; } },
+      secondary: { label: 'Новая игра', onClick: () => { Kit.panel(null); newGame(); } }
+    });
+    return;
+  }
+  if (!canMove()) gameOver();
+}
+
+async function gameOver() {
+  state = 'over';
+  A.seq([392, 330, 262], 0.14, 'sawtooth', 0.05, 0.16); Kit.haptic('error');
+  const r = await Kit.submitBest('2048', score);
+  best = r.best; hud();
+  Kit.lsSet(SAVE_KEY, '');
+  Kit.panel({
+    title: 'Ходов больше нет',
+    stats: [`Очки: ${Kit.fmt(score)}`, `🏆 Рекорд: ${Kit.fmt(best)}${r.isNew && score > 0 ? '  — новый!' : ''}`],
+    primary: { label: 'Новая игра', onClick: () => { Kit.panel(null); newGame(); } },
+    secondary: undoSnap ? { label: 'Отменить последний ход', onClick: () => { Kit.panel(null); undo(); } } : null
+  });
+}
+
+function undo() {
+  if (!undoSnap) return;
+  flush();
+  build(undoSnap.v); score = undoSnap.score; won = undoSnap.won;
+  undoSnap = null; bUndo.disabled = true; state = 'play';
+  hud(); save(); Kit.haptic('light');
+}
+
+function saveBest() { if (score > best) { best = score; Kit.submitBest('2048', score); } }
+function hud() { hScore.textContent = Kit.fmt(score); hBest.textContent = Kit.fmt(Math.max(best, score)); }
+
+// ---------- Бошқарув ----------
+Kit.swipe(document.body, d => { A.unlock(); move(d); }, { threshold: 24 });
+const KEYS = { ArrowUp: 'up', KeyW: 'up', ArrowDown: 'down', KeyS: 'down', ArrowLeft: 'left', KeyA: 'left', ArrowRight: 'right', KeyD: 'right' };
+addEventListener('keydown', e => {
+  if (KEYS[e.code]) { e.preventDefault(); A.unlock(); move(KEYS[e.code]); return; }
+  if ((e.ctrlKey || e.metaKey) && e.code === 'KeyZ') { e.preventDefault(); undo(); }
+  if (e.code === 'Enter') { e.preventDefault(); Kit.pressPrimary(); }
+});
+bUndo.onclick = undo;
+document.getElementById('bNew').onclick = () => {
+  if (score === 0) return newGame();
+  Kit.panel({
+    title: 'Начать заново?', text: 'Текущая партия будет сброшена (рекорд сохранится).',
+    primary: { label: 'Да, заново', onClick: () => { Kit.panel(null); newGame(); } },
+    secondary: { label: 'Отмена', onClick: () => Kit.panel(null) }, home: false
+  });
+};
+Kit.soundButton(document.getElementById('bSound'));
+if (Kit.isDesktop) document.getElementById('hint').textContent = 'Стрелки или WASD — сдвиг плиток. Ctrl+Z — отменить ход.';
+
+Kit.init({ header: '#1e2136', bg: '#1e2136', bottomBar: '#1e2136', back: Kit.HOME, onPause: () => saveBest(), onResize: layout });
+addEventListener('pagehide', saveBest);
+
+// Олдинги ўйинни тиклаймиз (агар бўлса)
+layout();
+let restored = false;
+try {
+  const s = JSON.parse(Kit.lsGet(SAVE_KEY) || 'null');
+  if (s && Array.isArray(s.v) && s.v.length === N) { build(s.v); score = s.score || 0; won = !!s.won; restored = true; }
+} catch (e) {}
+if (!restored || !canMove()) newGame();
+hud();
+Kit.getBest('2048').then(b => { best = Math.max(best, b); hud(); });
+}
+</script>
+</body>
+</html>

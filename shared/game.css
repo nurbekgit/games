@@ -1,0 +1,45 @@
+/* Ўйинлар учун умумий услублар */
+:root{
+  --safe-top: max(env(safe-area-inset-top, 0px), calc(var(--tg-safe-area-inset-top, 0px) + var(--tg-content-safe-area-inset-top, 0px)));
+  --safe-bottom: max(env(safe-area-inset-bottom, 0px), var(--tg-safe-area-inset-bottom, 0px));
+  --accent:#f5862a; --accent-dark:#a34d0f;
+}
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+html,body{margin:0;height:100%;overflow:hidden;background:var(--game-bg,#151a33);color:#fff;
+  font-family:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;
+  touch-action:none;user-select:none;-webkit-user-select:none;-webkit-touch-callout:none;overscroll-behavior:none}
+
+/* Юқори панель */
+.hud{position:absolute;left:0;right:0;top:0;z-index:11;display:flex;align-items:center;gap:6px;
+  padding:calc(8px + var(--safe-top)) 10px 8px;pointer-events:none;font-weight:800;font-size:15px;
+  text-shadow:0 2px 0 rgba(0,0,0,.3)}
+.pill{display:flex;align-items:center;gap:5px;background:rgba(0,0,0,.28);padding:5px 10px;border-radius:999px;white-space:nowrap}
+.pill.warn{background:rgba(220,40,40,.75)}
+.grow{flex:1}
+.hbtn{pointer-events:auto;border:0;background:rgba(0,0,0,.28);color:#fff;font-size:16px;width:34px;height:34px;border-radius:50%;
+  display:grid;place-items:center;cursor:pointer;padding:0;text-decoration:none;font-family:inherit;font-weight:800}
+.hbtn:disabled{opacity:.35}
+.kit-back{font-size:24px;line-height:1;padding-bottom:3px}
+html[data-tg] .kit-back{display:none}
+
+/* Панел */
+.overlay{position:fixed;inset:0;z-index:10;display:none;align-items:center;justify-content:center;padding:calc(54px + var(--safe-top)) 16px calc(16px + var(--safe-bottom));background:rgba(10,12,30,.62)}
+.overlay.show{display:flex}
+.card{width:min(340px,100%);max-height:100%;overflow:auto;background:#1d2340;border:3px solid #0d1126;border-radius:18px;
+  padding:20px 16px 14px;text-align:center;box-shadow:0 8px 0 #0d1126}
+.card .art:empty{display:none}
+.card .art{margin-bottom:4px}
+.card h1{margin:2px 0 8px;font-size:26px;letter-spacing:.3px;color:#ffd23f;text-shadow:0 3px 0 #8a5a00}
+.card p{margin:6px 0;font-size:14.5px;line-height:1.45;color:#dfe6ff}
+.card .help{text-align:left;font-size:13.5px}
+.card .help b{color:#ffd23f}
+.card .stats{margin:10px 0 2px;font-size:16px;font-weight:700;line-height:1.7}
+.card .stats:empty{display:none}
+.btn-main{display:block;width:100%;margin-top:12px;border:0;border-radius:14px;padding:14px;font-size:17px;font-weight:800;
+  font-family:inherit;color:#fff;background:var(--accent);box-shadow:0 4px 0 var(--accent-dark);cursor:pointer}
+.btn-main:active{transform:translateY(3px);box-shadow:0 1px 0 var(--accent-dark)}
+.btn-sec{background:#3a4470;box-shadow:0 4px 0 #222a4d}
+.btn-sec:active{box-shadow:0 1px 0 #222a4d}
+.btn-link{display:inline-block;margin-top:12px;padding:6px 10px;color:#9fb0ff;font-size:14px;font-weight:600;text-decoration:none}
+.hidden{display:none!important}
+@media (max-height:520px){ .card{padding:12px 14px 10px} .card .art{display:none} }

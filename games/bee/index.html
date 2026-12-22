@@ -1,0 +1,281 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+<title>Пчёлка</title>
+<script src="https://telegram.org/js/telegram-web-app.js"></script>
+<script src="../../shared/kit.js"></script>
+<link rel="stylesheet" href="../../shared/game.css">
+<style>
+  :root{--game-bg:#7cc8f2}
+  #c{position:absolute;top:0;left:50%;transform:translateX(-50%);display:block}
+</style>
+</head>
+<body>
+<div class="hud">
+  <a class="hbtn kit-back" href="../../index.html" aria-label="Все игры">‹</a>
+  <div class="pill">🏆 <span id="hBest">0</span></div>
+  <div class="grow"></div>
+  <button class="hbtn" id="bSound" aria-label="Звук">🔊</button>
+  <button class="hbtn" id="bPause" aria-label="Пауза">⏸</button>
+</div>
+<canvas id="c"></canvas>
+<script>
+{
+const Kit = window.Kit, A = Kit.audio;
+const canvas = document.getElementById('c'), ctx = canvas.getContext('2d');
+const hBest = document.getElementById('hBest');
+
+const LH = 560, GROUND = 72;                    // мантиқий баландлик, ер қалинлиги
+const GRAV = 1500, FLAP = -430, MAXFALL = 620, PW = 62;
+let LW = 320, scale = 1, dpr = 1;
+let bee, pillars, score, best = 0, speed, gapH, groundX, state = 'ready', gTime = 0, deadT = 0, hexPat = null, flowers = [];
+
+function resize() {
+  scale = innerHeight / LH;
+  LW = Math.round(Math.min(520, Math.max(280, innerWidth / scale)));
+  dpr = Math.min(3, window.devicePixelRatio || 1);
+  canvas.width = Math.round(LW * scale * dpr); canvas.height = Math.round(LH * scale * dpr);
+  canvas.style.width = LW * scale + 'px'; canvas.style.height = LH * scale + 'px';
+  if (bee && state === 'ready') bee.x = LW * 0.3;
+}
+
+// Асал ари уяси нақши (бир марта чизилади)
+function makeHexPattern() {
+  const c = document.createElement('canvas'); c.width = 26; c.height = 45;
+  const x = c.getContext('2d');
+  x.strokeStyle = 'rgba(140,80,0,.45)'; x.lineWidth = 1.6;
+  const hex = (cx, cy) => {
+    x.beginPath();
+    for (let i = 0; i < 6; i++) { const a = Math.PI / 6 + i * Math.PI / 3; x.lineTo(cx + Math.cos(a) * 15, cy + Math.sin(a) * 15); }
+    x.closePath(); x.stroke();
+  };
+  [[0, 0], [26, 0], [13, 22.5], [0, 45], [26, 45]].forEach(([a, b]) => hex(a, b));
+  return ctx.createPattern(c, 'repeat');
+}
+
+function reset() {
+  bee = { x: LW * 0.3, y: LH * 0.42, vy: 0, r: 13 };
+  pillars = []; score = 0; speed = 150; gapH = 170; groundX = 0; deadT = 0;
+  flowers = Array.from({ length: 12 }, (_, i) => ({ x: i * 48 + Math.random() * 30, c: ['#ff6b9a', '#fff', '#ffd23f', '#b88cff'][i % 4] }));
+}
+
+function spawnPillar(x) {
+  const minY = 90, maxY = LH - GROUND - 90;
+  const cy = minY + Math.random() * (maxY - minY);
+  pillars.push({ x, top: cy - gapH / 2, bot: cy + gapH / 2, passed: false });
+}
+
+function flap() {
+  A.unlock();
+  if (state === 'ready') { state = 'play'; spawnPillar(LW + 40); }
+  if (state !== 'play') return;
+  bee.vy = FLAP;
+  A.tone(520, 0.08, 'triangle', 0.06, 760);
+}
+
+function circleRect(cx, cy, r, x, y, w, h) {
+  const nx = Math.max(x, Math.min(cx, x + w)), ny = Math.max(y, Math.min(cy, y + h));
+  const dx = cx - nx, dy = cy - ny;
+  return dx * dx + dy * dy < r * r;
+}
+
+function die() {
+  if (state !== 'play') return;
+  state = 'dead'; deadT = 0;
+  A.tone(300, 0.35, 'sawtooth', 0.06, 80); Kit.haptic('error');
+  bee.vy = Math.min(bee.vy, -200);
+}
+
+async function gameOver() {
+  state = 'over';
+  const r = await Kit.submitBest('bee', score);
+  best = r.best; hBest.textContent = best;
+  Kit.panel({
+    title: 'Пчёлка упала',
+    stats: [`Очки: ${score}`, `🏆 Рекорд: ${best}${r.isNew && score > 0 ? '  — новый!' : ''}`],
+    primary: { label: 'Лететь снова', onClick: () => { Kit.panel(null); reset(); state = 'ready'; } }
+  });
+}
+
+function update(dt) {
+  gTime += dt;
+  const moving = state === 'ready' || state === 'play';
+  if (moving) {
+    groundX = (groundX + speed * dt) % 48;
+    for (const f of flowers) { f.x -= speed * dt; if (f.x < -10) f.x += 12 * 48; }
+  }
+  if (state === 'ready') { bee.y = LH * 0.42 + Math.sin(gTime * 3) * 8; return; }
+  if (state === 'play' || state === 'dead') {
+    bee.vy = Math.min(bee.vy + GRAV * dt, MAXFALL);
+    bee.y += bee.vy * dt;
+    if (bee.y < bee.r) { bee.y = bee.r; bee.vy = 0; }
+    if (bee.y > LH - GROUND - bee.r) {
+      bee.y = LH - GROUND - bee.r;
+      if (state === 'play') die();
+      if (state === 'dead') { deadT += dt; if (deadT > 0.5) gameOver(); }
+      return;
+    }
+  }
+  if (state !== 'play') return;
+  for (const p of pillars) {
+    p.x -= speed * dt;
+    if (!p.passed && p.x + PW < bee.x) {
+      p.passed = true; score++;
+      speed = Math.min(215, 150 + score * 2.2); gapH = Math.max(128, 170 - score * 1.4);
+      A.tone(880, 0.05, 'square', 0.04); A.tone(1320, 0.08, 'square', 0.04, 0, 0.05); Kit.haptic('light');
+    }
+    if (circleRect(bee.x, bee.y, bee.r, p.x, -50, PW, p.top + 50) || circleRect(bee.x, bee.y, bee.r, p.x, p.bot, PW, LH)) die();
+  }
+  pillars = pillars.filter(p => p.x > -PW - 20);
+  const lastP = pillars[pillars.length - 1];
+  if (!lastP || lastP.x < LW - 215) spawnPillar(Math.max(LW + 20, (lastP ? lastP.x : LW) + 215));
+}
+
+// ---------- Чизиш ----------
+function drawPillar(p) {
+  const g = ctx.createLinearGradient(p.x, 0, p.x + PW, 0);
+  g.addColorStop(0, '#e08a0c'); g.addColorStop(0.45, '#ffc53d'); g.addColorStop(1, '#d97f08');
+  const parts = [[-10, p.top + 10], [p.bot, LH - GROUND - p.bot]];
+  for (const [y, h] of parts) {
+    ctx.fillStyle = g; ctx.fillRect(p.x, y, PW, h);
+    ctx.save(); ctx.translate(p.x, 0); ctx.fillStyle = hexPat; ctx.fillRect(0, y, PW, h); ctx.restore();
+    ctx.strokeStyle = '#9a5a00'; ctx.lineWidth = 2; ctx.strokeRect(p.x + 1, y, PW - 2, h);
+  }
+  // Устун учлари (қопқоқ) ва асал томчилари
+  ctx.fillStyle = '#ffd95c'; ctx.strokeStyle = '#9a5a00'; ctx.lineWidth = 2;
+  for (const y of [p.top - 16, p.bot]) {
+    ctx.beginPath(); ctx.roundRect(p.x - 5, y, PW + 10, 16, 5); ctx.fill(); ctx.stroke();
+  }
+  ctx.fillStyle = '#ffb21f';
+  for (let i = 0; i < 3; i++) {
+    const dx = p.x + 10 + i * 20, len = 6 + ((i * 7 + Math.floor(p.x)) & 3) + Math.sin(gTime * 2 + i) * 2;
+    ctx.beginPath(); ctx.ellipse(dx, p.top + len * 0.5, 3.5, len * 0.6, 0, 0, Math.PI * 2); ctx.fill();
+  }
+}
+
+function drawBee(x, y, rot, t) {
+  ctx.save(); ctx.translate(x, y); ctx.rotate(rot);
+  const flapA = Math.sin(t * 48);
+  const wing = (ox, oy, a) => {
+    ctx.save(); ctx.translate(ox, oy); ctx.rotate(a);
+    ctx.fillStyle = 'rgba(235,248,255,.82)'; ctx.strokeStyle = 'rgba(90,140,190,.9)'; ctx.lineWidth = 1.5;
+    ctx.beginPath(); ctx.ellipse(0, -10, 7, 12, 0, 0, Math.PI * 2); ctx.fill(); ctx.stroke(); ctx.restore();
+  };
+  wing(-3, -6, -0.6 + flapA * 0.5);
+  // жало
+  ctx.fillStyle = '#2b1d14'; ctx.beginPath(); ctx.moveTo(-17, -2); ctx.lineTo(-25, 1); ctx.lineTo(-17, 4); ctx.fill();
+  // тана ва йўллари
+  ctx.fillStyle = '#ffcf33'; ctx.beginPath(); ctx.ellipse(0, 1, 18, 13, 0, 0, Math.PI * 2); ctx.fill();
+  ctx.save(); ctx.clip();
+  ctx.fillStyle = '#2b1d14'; ctx.fillRect(-9, -14, 5, 30); ctx.fillRect(1, -14, 5, 30);
+  ctx.fillStyle = 'rgba(255,255,255,.35)'; ctx.beginPath(); ctx.ellipse(-2, -6, 10, 3.5, -0.1, 0, Math.PI * 2); ctx.fill();
+  ctx.restore();
+  ctx.strokeStyle = '#2b1d14'; ctx.lineWidth = 2; ctx.beginPath(); ctx.ellipse(0, 1, 18, 13, 0, 0, Math.PI * 2); ctx.stroke();
+  // бош
+  ctx.fillStyle = '#2b1d14'; ctx.beginPath(); ctx.arc(15, -2, 8.5, 0, Math.PI * 2); ctx.fill();
+  ctx.fillStyle = '#fff'; ctx.beginPath(); ctx.arc(18, -4, 3.4, 0, Math.PI * 2); ctx.fill();
+  ctx.fillStyle = '#111'; ctx.beginPath(); ctx.arc(19.2, -4, 1.7, 0, Math.PI * 2); ctx.fill();
+  ctx.strokeStyle = '#2b1d14'; ctx.lineWidth = 1.6;
+  ctx.beginPath(); ctx.moveTo(14, -9); ctx.quadraticCurveTo(16, -18, 21, -18); ctx.stroke();
+  ctx.fillStyle = '#ff8fb0'; ctx.beginPath(); ctx.arc(16, 2, 2, 0, Math.PI * 2); ctx.fill();
+  wing(2, -7, -0.2 + flapA * 0.6);
+  ctx.restore();
+}
+
+function drawBigNumber(n, y) {
+  ctx.font = '900 54px system-ui,-apple-system,sans-serif'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+  ctx.lineWidth = 8; ctx.strokeStyle = '#7a4a00'; ctx.strokeText(n, LW / 2, y);
+  ctx.fillStyle = '#fff'; ctx.fillText(n, LW / 2, y);
+}
+
+function render() {
+  ctx.setTransform(scale * dpr, 0, 0, scale * dpr, 0, 0);
+  const sky = ctx.createLinearGradient(0, 0, 0, LH);
+  sky.addColorStop(0, '#4fb4ff'); sky.addColorStop(0.75, '#c8eeff');
+  ctx.fillStyle = sky; ctx.fillRect(0, 0, LW, LH);
+  // қуёш ва булутлар
+  ctx.fillStyle = 'rgba(255,240,170,.9)'; ctx.beginPath(); ctx.arc(LW - 60, 110, 28, 0, Math.PI * 2); ctx.fill();
+  ctx.fillStyle = '#fff';
+  for (let i = 0; i < 4; i++) {
+    const cx = ((i * 170 - gTime * 12) % (LW + 160) + LW + 160) % (LW + 160) - 80, cy = 150 + (i % 2) * 60;
+    ctx.beginPath(); ctx.arc(cx, cy, 18, 0, Math.PI * 2); ctx.arc(cx + 20, cy - 8, 22, 0, Math.PI * 2); ctx.arc(cx + 44, cy, 17, 0, Math.PI * 2); ctx.fill();
+  }
+  // узоқ тепаликлар
+  ctx.fillStyle = '#8fd48a';
+  ctx.beginPath(); ctx.moveTo(0, LH - GROUND);
+  for (let x = 0; x <= LW; x += 8) ctx.lineTo(x, LH - GROUND - 46 - Math.sin((x + groundX * 0.3 + gTime * 0) * 0.02) * 18);
+  ctx.lineTo(LW, LH - GROUND); ctx.fill();
+
+  for (const p of pillars) drawPillar(p);
+
+  // ер
+  ctx.fillStyle = '#b0693a'; ctx.fillRect(0, LH - GROUND, LW, GROUND);
+  ctx.fillStyle = '#5bbf4a'; ctx.fillRect(0, LH - GROUND, LW, 16);
+  ctx.fillStyle = '#4aa83c';
+  for (let x = -groundX; x < LW; x += 24) ctx.fillRect(x, LH - GROUND + 10, 12, 6);
+  ctx.fillStyle = '#8ee070'; ctx.fillRect(0, LH - GROUND, LW, 3);
+  for (const f of flowers) {
+    const fy = LH - GROUND - 4;
+    ctx.strokeStyle = '#3f9a35'; ctx.lineWidth = 2; ctx.beginPath(); ctx.moveTo(f.x, fy + 8); ctx.lineTo(f.x, fy); ctx.stroke();
+    ctx.fillStyle = f.c; for (let i = 0; i < 5; i++) { const a = i * 1.2566; ctx.beginPath(); ctx.arc(f.x + Math.cos(a) * 3.5, fy + Math.sin(a) * 3.5, 2.6, 0, Math.PI * 2); ctx.fill(); }
+    ctx.fillStyle = '#ffb21f'; ctx.beginPath(); ctx.arc(f.x, fy, 2, 0, Math.PI * 2); ctx.fill();
+  }
+
+  const rot = state === 'ready' ? Math.sin(gTime * 3) * 0.08 : Math.max(-0.5, Math.min(1.2, bee.vy / 650));
+  drawBee(bee.x, bee.y, rot, state === 'dead' || state === 'over' ? 0 : gTime);
+
+  if (state === 'play' || state === 'dead') drawBigNumber(score, 110);
+  if (state === 'ready') {
+    drawBigNumber(score, 110);
+    ctx.font = '800 20px system-ui,-apple-system,sans-serif'; ctx.textAlign = 'center';
+    ctx.lineWidth = 5; ctx.strokeStyle = 'rgba(0,40,80,.5)';
+    const msg = Kit.isDesktop ? 'Space или клик — взлёт' : 'Коснитесь, чтобы взлететь';
+    ctx.strokeText(msg, LW / 2, LH * 0.62); ctx.fillStyle = '#fff'; ctx.fillText(msg, LW / 2, LH * 0.62);
+  }
+}
+
+let last = performance.now();
+function frame(now) {
+  requestAnimationFrame(frame);
+  let dt = Math.min(0.05, (now - last) / 1000); last = now;
+  if (state !== 'pause' && state !== 'over') {
+    const n = Math.ceil(dt / (1 / 120));                // аниқ тўқнашув учун кичик қадамлар
+    for (let i = 0; i < n; i++) update(dt / n);
+  }
+  render();
+}
+
+function pause() {
+  if (state !== 'play') return;
+  state = 'pause';
+  Kit.panel({ title: 'Пауза', stats: [`Очки: ${score}`], primary: { label: 'Продолжить', onClick: () => { Kit.panel(null); state = 'play'; last = performance.now(); } } });
+}
+
+// ---------- Бошқарув ----------
+addEventListener('pointerdown', e => {
+  if (e.target.closest && e.target.closest('button,a,.overlay')) return;
+  e.preventDefault(); flap();
+});
+addEventListener('keydown', e => {
+  if (e.code === 'Space' || e.code === 'ArrowUp' || e.code === 'KeyW') {
+    e.preventDefault();
+    if (Kit.panelOpen()) Kit.pressPrimary(); else if (!e.repeat) flap();
+  }
+  if (e.code === 'KeyP' || e.code === 'Escape') pause();
+  if (e.code === 'Enter') Kit.pressPrimary();
+});
+document.getElementById('bPause').onclick = pause;
+Kit.soundButton(document.getElementById('bSound'));
+
+Kit.init({ header: '#4fb4ff', bg: '#7cc8f2', bottomBar: '#b0693a', back: Kit.HOME, onPause: pause, onResize: resize });
+resize();
+hexPat = makeHexPattern();
+reset();
+Kit.getBest('bee').then(b => { best = b; hBest.textContent = best; });
+requestAnimationFrame(frame);
+}
+</script>
+</body>
+</html>

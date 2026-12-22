@@ -1,0 +1,246 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+<title>Змейка</title>
+<script src="https://telegram.org/js/telegram-web-app.js"></script>
+<script src="../../shared/kit.js"></script>
+<link rel="stylesheet" href="../../shared/game.css">
+<style>
+  :root{--game-bg:#10261a}
+  #wrap{position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;
+    padding:calc(56px + var(--safe-top)) 12px calc(14px + var(--safe-bottom))}
+  #board{border-radius:12px;box-shadow:0 0 0 4px #0a1a10,0 9px 0 4px #0a1a10}
+  #pad{display:grid;grid-template-columns:repeat(3,66px);grid-template-rows:repeat(2,58px);gap:8px;margin-top:24px}
+  .pb{border:0;border-radius:16px;background:rgba(255,255,255,.1);color:#fff;display:grid;place-items:center;touch-action:none;padding:0}
+  .pb.on{background:rgba(255,255,255,.3)}
+  .pb svg{width:26px;height:26px;pointer-events:none}
+  #up{grid-column:2;grid-row:1} #left{grid-column:1;grid-row:2} #down{grid-column:2;grid-row:2} #right{grid-column:3;grid-row:2}
+  @media (max-height:620px),(hover:hover) and (pointer:fine){ #pad{display:none} }
+</style>
+</head>
+<body>
+<div class="hud">
+  <a class="hbtn kit-back" href="../../index.html" aria-label="Все игры">‹</a>
+  <div class="pill">🍎 <span id="hScore">0</span></div>
+  <div class="pill">🏆 <span id="hBest">0</span></div>
+  <div class="grow"></div>
+  <button class="hbtn" id="bSound" aria-label="Звук">🔊</button>
+  <button class="hbtn" id="bPause" aria-label="Пауза">⏸</button>
+</div>
+<div id="wrap">
+  <canvas id="board"></canvas>
+  <div id="pad">
+    <button class="pb" id="up" data-d="up" aria-label="Вверх"><svg viewBox="0 0 24 24"><path d="M4 16 L12 7 L20 16 Z" fill="currentColor"/></svg></button>
+    <button class="pb" id="left" data-d="left" aria-label="Влево"><svg viewBox="0 0 24 24"><path d="M16 4 L7 12 L16 20 Z" fill="currentColor"/></svg></button>
+    <button class="pb" id="down" data-d="down" aria-label="Вниз"><svg viewBox="0 0 24 24"><path d="M4 8 L12 17 L20 8 Z" fill="currentColor"/></svg></button>
+    <button class="pb" id="right" data-d="right" aria-label="Вправо"><svg viewBox="0 0 24 24"><path d="M8 4 L17 12 L8 20 Z" fill="currentColor"/></svg></button>
+  </div>
+</div>
+<script>
+{
+const Kit = window.Kit, A = Kit.audio;
+const N = 16;                                   // тахта ўлчами (катакда)
+const DIRS = { up: { x: 0, y: -1 }, down: { x: 0, y: 1 }, left: { x: -1, y: 0 }, right: { x: 1, y: 0 } };
+const canvas = document.getElementById('board'), ctx = canvas.getContext('2d');
+const pad = document.getElementById('pad'), hScore = document.getElementById('hScore'), hBest = document.getElementById('hBest');
+
+let cell = 20, size = 320, dpr = 1, bgCanvas = null;
+let snake, prev, dir, queue, food, bonus, score, best = 0, tickMs, acc, state = 'menu', deadT = 0, gTime = 0;
+
+function resize() {
+  const cs = getComputedStyle(document.getElementById('wrap'));
+  const padH = getComputedStyle(pad).display === 'none' ? 0 : 148;
+  const availW = innerWidth - 24;
+  const availH = innerHeight - (parseFloat(cs.paddingTop) || 56) - (parseFloat(cs.paddingBottom) || 14) - padH - 12;
+  cell = Math.max(10, Math.floor(Math.min(availW, availH, 560) / N));
+  size = cell * N;
+  dpr = Math.min(3, window.devicePixelRatio || 1);
+  canvas.width = size * dpr; canvas.height = size * dpr;
+  canvas.style.width = size + 'px'; canvas.style.height = size + 'px';
+  // Шахмат катаклари бир марта чизилади
+  bgCanvas = document.createElement('canvas'); bgCanvas.width = size * dpr; bgCanvas.height = size * dpr;
+  const b = bgCanvas.getContext('2d'); b.scale(dpr, dpr);
+  for (let r = 0; r < N; r++) for (let c = 0; c < N; c++) {
+    b.fillStyle = (r + c) % 2 ? '#1f4a2e' : '#245536';
+    b.fillRect(c * cell, r * cell, cell, cell);
+  }
+  draw(0);
+}
+
+function freeCell() {
+  const busy = new Set(snake.map(s => s.x + ',' + s.y));
+  if (food) busy.add(food.x + ',' + food.y);
+  if (bonus) busy.add(bonus.x + ',' + bonus.y);
+  const free = [];
+  for (let y = 0; y < N; y++) for (let x = 0; x < N; x++) if (!busy.has(x + ',' + y)) free.push({ x, y });
+  return free.length ? free[(Math.random() * free.length) | 0] : null;
+}
+
+function reset() {
+  snake = [{ x: 6, y: 8 }, { x: 5, y: 8 }, { x: 4, y: 8 }];
+  prev = snake.map(s => ({ ...s }));
+  dir = DIRS.right; queue = []; food = null; bonus = null;
+  food = freeCell();
+  score = 0; tickMs = 150; acc = 0; deadT = 0;
+  updateHud();
+}
+
+function turn(name) {
+  if (state !== 'play') return;
+  const d = DIRS[name], last = queue.length ? queue[queue.length - 1] : dir;
+  if ((d.x === -last.x && d.y === -last.y) || (d.x === last.x && d.y === last.y)) return;
+  if (queue.length < 3) queue.push(d);
+}
+
+function step() {
+  prev = snake.map(s => ({ ...s }));
+  if (queue.length) dir = queue.shift();
+  const h = snake[0], nx = h.x + dir.x, ny = h.y + dir.y;
+  if (nx < 0 || ny < 0 || nx >= N || ny >= N) return die();
+  const eat = food && food.x === nx && food.y === ny;
+  const eatBonus = bonus && bonus.x === nx && bonus.y === ny;
+  const body = (eat || eatBonus) ? snake : snake.slice(0, -1);
+  if (body.some(s => s.x === nx && s.y === ny)) return die();
+  snake.unshift({ x: nx, y: ny });
+  if (eat) {
+    score += 1; food = freeCell();
+    tickMs = Math.max(70, 150 - score * 3);
+    A.tone(660, 0.06, 'square', 0.05); A.tone(990, 0.09, 'square', 0.05, 0, 0.05); Kit.haptic('light');
+    if (!bonus && Math.random() < 0.25) { const c = freeCell(); if (c) bonus = { ...c, life: 6, max: 6 }; }
+    if (!food) return win();
+  } else if (eatBonus) {
+    score += 5; bonus = null;
+    const tail = snake[snake.length - 1]; snake.push({ ...tail }, { ...tail });
+    A.seq([784, 988, 1175, 1568], 0.06, 'square', 0.05, 0.08); Kit.haptic('medium');
+  } else snake.pop();
+  updateHud();
+}
+
+function die() {
+  state = 'dead'; deadT = 0;
+  A.seq([440, 349, 262, 196], 0.12, 'sawtooth', 0.05, 0.14); Kit.haptic('error');
+  setTimeout(gameOver, 900);
+}
+function win() { state = 'dead'; setTimeout(gameOver, 400); }
+
+async function gameOver() {
+  state = 'over';
+  const r = await Kit.submitBest('snake', score);
+  best = r.best; updateHud();
+  Kit.panel({
+    title: 'Игра окончена',
+    stats: [`Очки: ${score}`, `🏆 Рекорд: ${best}${r.isNew && score > 0 ? '  — новый!' : ''}`],
+    primary: { label: 'Играть снова', onClick: start }
+  });
+}
+
+function start() { Kit.panel(null); reset(); state = 'play'; last = performance.now(); }
+function pause() {
+  if (state !== 'play') return;
+  state = 'pause';
+  Kit.panel({ title: 'Пауза', stats: [`Очки: ${score}`], primary: { label: 'Продолжить', onClick: resume }, secondary: { label: 'Начать заново', onClick: start } });
+}
+function resume() { Kit.panel(null); state = 'play'; last = performance.now(); }
+
+function updateHud() { hScore.textContent = score; hBest.textContent = Math.max(best, score); }
+
+// ---------- Чизиш ----------
+const lerp = (a, b, t) => a + (b - a) * t;
+function mix(c1, c2, t) {
+  const a = [1, 3, 5].map(i => parseInt(c1.substr(i, 2), 16)), b = [1, 3, 5].map(i => parseInt(c2.substr(i, 2), 16));
+  return `rgb(${a.map((v, i) => Math.round(lerp(v, b[i], t))).join(',')})`;
+}
+function drawApple(x, y, golden, pulse) {
+  const cx = (x + 0.5) * cell, cy = (y + 0.55) * cell, r = cell * 0.36 * pulse;
+  ctx.fillStyle = golden ? '#ffd23f' : '#ff4d4d';
+  ctx.beginPath(); ctx.arc(cx - r * 0.35, cy, r * 0.8, 0, Math.PI * 2); ctx.arc(cx + r * 0.35, cy, r * 0.8, 0, Math.PI * 2); ctx.fill();
+  ctx.fillStyle = 'rgba(255,255,255,.55)';
+  ctx.beginPath(); ctx.arc(cx - r * 0.45, cy - r * 0.3, r * 0.22, 0, Math.PI * 2); ctx.fill();
+  ctx.strokeStyle = '#5a3a1a'; ctx.lineWidth = Math.max(1.5, cell * 0.08); ctx.lineCap = 'round';
+  ctx.beginPath(); ctx.moveTo(cx, cy - r * 0.6); ctx.lineTo(cx + r * 0.15, cy - r * 1.1); ctx.stroke();
+  ctx.fillStyle = '#4cd964';
+  ctx.beginPath(); ctx.ellipse(cx + r * 0.45, cy - r * 0.95, r * 0.4, r * 0.2, -0.5, 0, Math.PI * 2); ctx.fill();
+}
+
+function draw(t) {
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  if (bgCanvas) ctx.drawImage(bgCanvas, 0, 0, size, size);
+  if (!snake) return;
+  if (food) drawApple(food.x, food.y, false, 1 + Math.sin(gTime * 5) * 0.05);
+  if (bonus) {
+    drawApple(bonus.x, bonus.y, true, 1 + Math.sin(gTime * 9) * 0.08);
+    ctx.strokeStyle = 'rgba(255,230,120,.9)'; ctx.lineWidth = 2;
+    ctx.beginPath(); ctx.arc((bonus.x + 0.5) * cell, (bonus.y + 0.5) * cell, cell * 0.55, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * (bonus.life / bonus.max)); ctx.stroke();
+  }
+  // Илоннинг ҳар бир бўғини олдинги ва янги жойи орасида силлиқ ҳаракатланади
+  const pts = snake.map((s, i) => {
+    const p = prev[i] || s;
+    return { x: (lerp(p.x, s.x, t) + 0.5) * cell, y: (lerp(p.y, s.y, t) + 0.5) * cell };
+  });
+  const blink = state === 'dead' && Math.floor(deadT * 10) % 2 === 0;
+  ctx.globalAlpha = blink ? 0.35 : 1;
+  ctx.lineCap = 'round'; ctx.lineJoin = 'round'; ctx.lineWidth = cell * 0.72;
+  const n = pts.length;
+  for (let i = n - 1; i > 0; i--) {
+    ctx.strokeStyle = mix('#2a8f48', '#7be06b', 1 - i / n);
+    ctx.beginPath(); ctx.moveTo(pts[i].x, pts[i].y); ctx.lineTo(pts[i - 1].x, pts[i - 1].y); ctx.stroke();
+  }
+  const h = pts[0], d = dir;
+  ctx.fillStyle = '#8ef07c';
+  ctx.beginPath(); ctx.arc(h.x, h.y, cell * 0.43, 0, Math.PI * 2); ctx.fill();
+  const px = -d.y, py = d.x;                       // кўзлар йўналишга перпендикуляр
+  for (const s of [-1, 1]) {
+    const ex = h.x + d.x * cell * 0.12 + px * s * cell * 0.2, ey = h.y + d.y * cell * 0.12 + py * s * cell * 0.2;
+    ctx.fillStyle = '#fff'; ctx.beginPath(); ctx.arc(ex, ey, cell * 0.13, 0, Math.PI * 2); ctx.fill();
+    ctx.fillStyle = '#111'; ctx.beginPath(); ctx.arc(ex + d.x * cell * 0.05, ey + d.y * cell * 0.05, cell * 0.065, 0, Math.PI * 2); ctx.fill();
+  }
+  ctx.globalAlpha = 1;
+}
+
+// ---------- Асосий цикл ----------
+let last = performance.now();
+function frame(now) {
+  requestAnimationFrame(frame);
+  let dt = Math.min(0.1, (now - last) / 1000); last = now; gTime += dt;
+  let t = 1;
+  if (state === 'play') {
+    if (bonus) { bonus.life -= dt; if (bonus.life <= 0) bonus = null; }
+    acc += dt * 1000;
+    while (acc >= tickMs && state === 'play') { acc -= tickMs; step(); }
+    t = state === 'play' ? Math.min(1, acc / tickMs) : 1;
+  } else if (state === 'dead') deadT += dt;
+  draw(t);
+}
+
+// ---------- Бошқарув ----------
+Kit.swipe(document.body, turn, { continuous: true, threshold: 18 });
+const KEYS = { ArrowUp: 'up', KeyW: 'up', ArrowDown: 'down', KeyS: 'down', ArrowLeft: 'left', KeyA: 'left', ArrowRight: 'right', KeyD: 'right' };
+addEventListener('keydown', e => {
+  if (KEYS[e.code]) { e.preventDefault(); turn(KEYS[e.code]); return; }
+  if (e.code === 'KeyP' || e.code === 'Escape') { state === 'play' ? pause() : state === 'pause' && resume(); }
+  if (e.code === 'Enter' || e.code === 'Space') { e.preventDefault(); Kit.pressPrimary(); }
+});
+pad.querySelectorAll('.pb').forEach(b => {
+  b.addEventListener('pointerdown', e => { e.preventDefault(); b.classList.add('on'); A.unlock(); turn(b.dataset.d); });
+  ['pointerup', 'pointercancel', 'pointerleave'].forEach(ev => b.addEventListener(ev, () => b.classList.remove('on')));
+});
+document.getElementById('bPause').onclick = () => { state === 'play' ? pause() : state === 'pause' && resume(); };
+Kit.soundButton(document.getElementById('bSound'));
+
+Kit.init({ header: '#10261a', bg: '#10261a', bottomBar: '#10261a', back: Kit.HOME, onPause: pause, onResize: resize });
+reset();
+resize();
+Kit.getBest('snake').then(b => { best = b; updateHud(); });
+Kit.panel({
+  title: 'Змейка',
+  html: '🍎 Ешьте яблоки и растите.<br>🧱 Не врезайтесь в стены и в собственный хвост.<br>⭐ Золотое яблоко даёт +5 очков, но быстро исчезает.<br>' +
+        (Kit.isDesktop ? '⌨️ Управление — стрелки или WASD.' : '👆 Проводите пальцем по экрану или нажимайте кнопки внизу.'),
+  primary: { label: 'Начать', onClick: start }
+});
+requestAnimationFrame(frame);
+}
+</script>
+</body>
+</html>
