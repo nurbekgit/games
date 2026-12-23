@@ -1,0 +1,423 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+<title>Шахматы</title>
+<script src="https://telegram.org/js/telegram-web-app.js"></script>
+<script src="../../shared/kit.js"></script>
+<script src="engine.js"></script>
+<link rel="stylesheet" href="../../shared/game.css">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Noto+Sans+Symbols+2&display=swap&text=%E2%99%9A%E2%99%9B%E2%99%9C%E2%99%9D%E2%99%9E%E2%99%9F">
+<style>
+  :root{--game-bg:#24272e;--sq:44px;--light:#f0d9b5;--dark:#b58863}
+  body{overflow:hidden}
+  #layout{position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:10px;
+    padding:calc(54px + var(--safe-top)) 8px calc(10px + var(--safe-bottom))}
+  #side{display:contents}
+  .player{display:flex;align-items:center;gap:8px;width:calc(var(--sq) * 8);min-height:34px;font-weight:700;font-size:15px}
+  .ava{width:30px;height:30px;border-radius:8px;display:grid;place-items:center;font-size:20px;flex:none;background:#3a3f4c}
+  .ava.w{background:#f4f1ea;color:#222}.ava.b{background:#1b1c20;color:#eee;box-shadow:inset 0 0 0 2px #555}
+  .pname{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .caps{margin-left:auto;font-family:'Noto Sans Symbols 2','Segoe UI Symbol','Apple Symbols','DejaVu Sans',serif;font-size:17px;color:#c9ccd6;
+    letter-spacing:-3px;white-space:nowrap;overflow:hidden}
+  .diff{font-size:13px;color:#9aa0b0;letter-spacing:0;margin-left:5px}
+  .player.turn .pname::after{content:'';display:inline-block;width:8px;height:8px;border-radius:50%;background:#4cd964;margin-left:7px;vertical-align:middle}
+
+  #board{position:relative;display:grid;grid-template-columns:repeat(8,var(--sq));grid-template-rows:repeat(8,var(--sq));
+    border-radius:6px;overflow:hidden;box-shadow:0 8px 0 #15171b,0 0 0 3px #15171b;touch-action:none}
+  .sq{position:relative;display:grid;place-items:center;cursor:pointer}
+  .sq.l{background:var(--light)}.sq.d{background:var(--dark)}
+  .sq.last::before{content:'';position:absolute;inset:0;background:rgba(255,214,10,.42)}
+  .sq.sel::before{content:'';position:absolute;inset:0;background:rgba(20,110,60,.55)}
+  .sq.check::before{content:'';position:absolute;inset:0;background:radial-gradient(circle,rgba(255,30,30,.95) 0,rgba(230,0,0,.55) 45%,rgba(200,0,0,0) 75%)}
+  .sq.mv::after{content:'';position:absolute;width:30%;height:30%;border-radius:50%;background:rgba(20,30,20,.28)}
+  .sq.cap::after{content:'';position:absolute;inset:4%;border-radius:50%;box-shadow:inset 0 0 0 calc(var(--sq) * .08) rgba(20,30,20,.3)}
+  .coord{position:absolute;font-size:calc(var(--sq) * .22);font-weight:800;line-height:1;pointer-events:none}
+  .coord.f{right:3px;bottom:2px}.coord.r{left:3px;top:3px}
+  .sq.l .coord{color:var(--dark)}.sq.d .coord{color:var(--light)}
+  .pc{position:relative;z-index:1;font-family:'Noto Sans Symbols 2','Segoe UI Symbol','Apple Symbols','DejaVu Sans',serif;
+    font-size:calc(var(--sq) * .8);line-height:1;pointer-events:none;will-change:transform}
+  .pc.w{color:#fff;-webkit-text-stroke:calc(var(--sq) * .028) #2a2a2a;text-shadow:0 2px 2px rgba(0,0,0,.35)}
+  .pc.b{color:#202124;-webkit-text-stroke:calc(var(--sq) * .012) #000;text-shadow:0 1px 0 rgba(255,255,255,.35),0 2px 3px rgba(0,0,0,.35)}
+  .pc.moving{transition:transform .16s ease-out;z-index:3}
+
+  #status{font-size:14px;font-weight:700;color:#ffd23f;min-height:18px;text-align:center}
+  #moves{width:calc(var(--sq) * 8);display:flex;gap:4px;overflow-x:auto;scrollbar-width:none;font-size:13px;color:#c9ccd6;padding:2px 0;min-height:26px}
+  #moves::-webkit-scrollbar{display:none}
+  #moves span{flex:none;padding:3px 7px;border-radius:7px;background:rgba(255,255,255,.06)}
+  #moves span.n{background:none;color:#7d8394;padding-right:0}
+  #moves span.cur{background:#f5862a;color:#fff}
+  #tools{display:flex;gap:8px;width:calc(var(--sq) * 8)}
+  #tools button{flex:1;border:0;border-radius:12px;padding:11px 4px;font:inherit;font-size:14px;font-weight:700;color:#fff;background:#3a4052}
+  #tools button:disabled{opacity:.4}
+  #tools button:active{background:#4a5168}
+
+  #promo{position:absolute;inset:0;z-index:8;display:none;align-items:center;justify-content:center;background:rgba(0,0,0,.45)}
+  #promo.show{display:flex}
+  #promo .box{display:flex;gap:6px;background:#1d2340;padding:10px;border-radius:14px;box-shadow:0 6px 0 #0d1126}
+  #promo button{width:calc(var(--sq) * 1.15);height:calc(var(--sq) * 1.15);border:0;border-radius:10px;background:var(--light);display:grid;place-items:center}
+
+  .seg{display:flex;gap:6px;margin:4px 0 12px}
+  .seg button{flex:1;padding:10px 4px;border-radius:10px;border:2px solid #3a4470;background:#262d52;color:#dfe6ff;font:inherit;font-size:14px;font-weight:700}
+  .seg button.on{background:#f5862a;border-color:#ffb36b;color:#fff}
+  .lbl{text-align:left;font-size:13px;color:#9fb0ff;font-weight:700;margin-top:4px}
+
+  @media (orientation:landscape) and (min-width:640px){
+    #layout{flex-direction:row;gap:16px}
+    #side{display:flex;flex-direction:column;gap:10px;width:min(320px,40vw)}
+    #side .player,#side #moves,#side #tools{width:100%}
+    #moves{flex-wrap:wrap;overflow:visible;max-height:40vh;overflow-y:auto}
+  }
+</style>
+</head>
+<body>
+<div class="hud">
+  <a class="hbtn kit-back" href="../../index.html" aria-label="Все игры">‹</a>
+  <div class="pill" id="modePill">Шахматы</div>
+  <div class="grow"></div>
+  <button class="hbtn" id="bSound" aria-label="Звук">🔊</button>
+  <button class="hbtn" id="bMenu" aria-label="Новая партия">☰</button>
+</div>
+<div id="layout">
+  <div class="player" id="topPlayer"><div class="ava"></div><div class="pname"></div><div class="caps"></div></div>
+  <div id="board"></div>
+  <div id="side">
+    <div class="player" id="botPlayer"><div class="ava"></div><div class="pname"></div><div class="caps"></div></div>
+    <div id="status"></div>
+    <div id="moves"></div>
+    <div id="tools">
+      <button id="bUndo">↶ Отменить</button>
+      <button id="bFlip">⇅ Повернуть</button>
+      <button id="bNew">⟳ Новая</button>
+    </div>
+  </div>
+</div>
+<div id="promo"><div class="box" id="promoBox"></div></div>
+<script>
+{
+const Kit = window.Kit, A = Kit.audio, E = window.ChessEngine;
+const $ = id => document.getElementById(id);
+const boardEl = $('board'), statusEl = $('status'), movesEl = $('moves');
+const GLYPH = ['', '\u265F', '\u265E', '\u265D', '\u265C', '\u265B', '\u265A'].map(g => g && g + '\uFE0E');
+const LETTER = ['', '', 'К', 'С', 'Л', 'Ф', 'Кр'];          // русская нотация
+const LEVEL_NAME = ['', 'лёгкий', 'средний', 'сложный'];
+const POINTS = [0, 1, 3, 5];
+const SAVE_KEY = 'chess_v1';
+
+let S = E.fromFEN(E.START);
+let hist = [];               // { m, u, san, key }
+let rep = {};                // takrorlanish hisobi
+let opts = { mode: 'ai', level: 2, human: 0 };
+let flipped = false, selected = -1, legalMoves = [], over = null, thinking = false, aiToken = 0, pendingPromo = null;
+
+// ---------- AI (Web Worker; бўлмаса, асосий оқимда) ----------
+let worker = null;
+try {
+  worker = new Worker('engine.js');
+  worker.onmessage = e => onAiMove(e.data.id, e.data.move);
+  worker.onerror = () => { worker = null; };
+} catch (e) { worker = null; }
+
+const key = () => E.toFEN(S).split(' ').slice(0, 4).join(' ');
+const turnName = t => t ? 'чёрных' : 'белых';
+const isHumanTurn = () => opts.mode === 'pvp' || S.turn === opts.human;
+
+// ---------- Ходлар ----------
+function sanOf(m, list) {
+  const p = S.b[m.from], t = p & 7;
+  if (m.flag === 2) return (m.to & 7) === 6 ? 'O-O' : 'O-O-O';
+  const cap = S.b[m.to] || m.flag === 1;
+  if (t === 1) return (cap ? 'abcdefgh'[m.from & 7] + 'x' : '') + E.sqName(m.to) + (m.promo ? '=' + LETTER[m.promo] : '');
+  const others = list.filter(o => o.from !== m.from && o.to === m.to && S.b[o.from] === p);
+  let dis = '';
+  if (others.length) {
+    const sameFile = others.some(o => (o.from & 7) === (m.from & 7)), sameRank = others.some(o => (o.from >> 3) === (m.from >> 3));
+    dis = !sameFile ? 'abcdefgh'[m.from & 7] : !sameRank ? String(8 - (m.from >> 3)) : E.sqName(m.from);
+  }
+  return LETTER[t] + dis + (cap ? 'x' : '') + E.sqName(m.to);
+}
+
+function applyMove(m, animate) {
+  const list = E.legal(S);
+  let san = sanOf(m, list);
+  const captured = S.b[m.to] || m.flag === 1;
+  const u = E.make(S, m);
+  const k = key();
+  rep[k] = (rep[k] || 0) + 1;
+  const next = E.legal(S), check = E.inCheck(S);
+  if (check) san += next.length ? '+' : '#';
+  hist.push({ m, u, san, key: k });
+  selected = -1;
+  over = result(next, check);
+  render(animate ? m : null);
+  if (animate) {
+    if (over) {} else if (check) { A.seq([660, 880], 0.06, 'square', 0.05, 0.08); Kit.haptic('warning'); }
+    else if (captured) { A.tone(180, 0.09, 'square', 0.07, 90); Kit.haptic('medium'); }
+    else { A.tone(330, 0.05, 'triangle', 0.09); Kit.haptic('light'); }
+  }
+  save();
+  if (over) { setTimeout(showResult, animate ? 450 : 0); return; }
+  if (!isHumanTurn()) aiMove();
+}
+
+function result(next, check) {
+  if (!next.length) return check ? { type: 'mate', winner: S.turn ^ 8 } : { type: 'stalemate' };
+  if (S.half >= 100) return { type: 'fifty' };
+  if (rep[key()] >= 3) return { type: 'repetition' };
+  // Етарли бўлмаган кучлар: фақат шоҳлар ёки шоҳ + битта енгил дона
+  const rest = [];
+  for (let i = 0; i < 64; i++) { const t = S.b[i] & 7; if (t && t !== 6) rest.push(t); }
+  if (!rest.length || (rest.length === 1 && (rest[0] === 2 || rest[0] === 3))) return { type: 'material' };
+  return null;
+}
+
+function aiMove() {
+  thinking = true; render();
+  const id = ++aiToken, fen = E.toFEN(S), level = opts.level, t0 = Date.now();
+  const deliver = move => setTimeout(() => onAiMove(id, move), Math.max(0, 450 - (Date.now() - t0)));
+  if (worker) {
+    worker.onmessage = e => { if (e.data.id === id) deliver(e.data.move); };
+    worker.postMessage({ fen, level, id });
+  } else setTimeout(() => deliver(E.bestMove(E.fromFEN(fen), level)), 30);
+}
+function onAiMove(id, mv) {
+  if (id !== aiToken || !thinking) return;
+  thinking = false;
+  if (!mv) { render(); return; }
+  const m = E.legal(S).find(x => x.from === mv.from && x.to === mv.to && (x.promo || 0) === (mv.promo || 0));
+  if (m) applyMove(m, true); else render();
+}
+
+// ---------- Бошқарув ----------
+function tap(sq) {
+  if (over || thinking || !isHumanTurn() || pendingPromo) return;
+  A.unlock();
+  const p = S.b[sq];
+  if (selected >= 0) {
+    const cands = legalMoves.filter(m => m.from === selected && m.to === sq);
+    if (cands.length) {
+      if (cands.length > 1) { askPromo(cands); return; }
+      applyMove(cands[0], true); return;
+    }
+  }
+  if (p && (p & 8) === S.turn) { selected = sq === selected ? -1 : sq; Kit.haptic('select'); }
+  else selected = -1;
+  render();
+}
+function askPromo(cands) {
+  pendingPromo = cands;
+  const box = $('promoBox'); box.innerHTML = '';
+  const color = S.turn ? 'b' : 'w';
+  for (const t of [5, 4, 3, 2]) {
+    const b = document.createElement('button');
+    const span = document.createElement('span'); span.className = 'pc ' + color; span.textContent = GLYPH[t];
+    b.appendChild(span);
+    b.onclick = () => { $('promo').classList.remove('show'); const m = cands.find(c => c.promo === t); pendingPromo = null; applyMove(m, true); };
+    box.appendChild(b);
+  }
+  $('promo').classList.add('show');
+}
+$('promo').addEventListener('click', e => { if (e.target.id === 'promo') { $('promo').classList.remove('show'); pendingPromo = null; selected = -1; render(); } });
+
+function undo() {
+  if (!hist.length) return;
+  if (thinking) { aiToken++; thinking = false; }
+  const pop = () => { const h = hist.pop(); rep[h.key]--; E.unmake(S, h.u); };
+  pop();
+  if (opts.mode === 'ai') while (hist.length && S.turn !== opts.human) pop();
+  over = null; selected = -1;
+  Kit.haptic('light'); save(); render();
+  if (!isHumanTurn()) aiMove();
+}
+
+// ---------- Чизиш ----------
+let lastRendered = null;
+function render(animMove) {
+  legalMoves = over ? [] : E.legal(S);
+  const last = hist.length ? hist[hist.length - 1].m : null;
+  const targets = selected >= 0 ? legalMoves.filter(m => m.from === selected) : [];
+  const checkSq = E.inCheck(S) ? S.kings[S.turn ? 1 : 0] : -1;
+  boardEl.innerHTML = '';
+  for (let i = 0; i < 64; i++) {
+    const sq = flipped ? 63 - i : i, r = sq >> 3, f = sq & 7;
+    const d = document.createElement('div');
+    d.className = 'sq ' + ((r + f) % 2 ? 'd' : 'l');
+    d.dataset.sq = sq;
+    if (last && (sq === last.from || sq === last.to)) d.classList.add('last');
+    if (sq === selected) d.classList.add('sel');
+    if (sq === checkSq) d.classList.add('check');
+    const t = targets.find(m => m.to === sq);
+    if (t) d.classList.add(S.b[sq] || t.flag === 1 ? 'cap' : 'mv');
+    const row = i >> 3, col = i & 7;
+    if (row === 7) { const c = document.createElement('span'); c.className = 'coord f'; c.textContent = 'abcdefgh'[f]; d.appendChild(c); }
+    if (col === 0) { const c = document.createElement('span'); c.className = 'coord r'; c.textContent = 8 - r; d.appendChild(c); }
+    const p = S.b[sq];
+    if (p) { const s = document.createElement('span'); s.className = 'pc ' + (p & 8 ? 'b' : 'w'); s.textContent = GLYPH[p & 7]; d.appendChild(s); }
+    boardEl.appendChild(d);
+  }
+  if (animMove) animate(animMove);
+  renderInfo(); renderMoves();
+  $('bUndo').disabled = !hist.length;
+}
+
+function animate(m) {                                 // FLIP: дона эски жойидан янгисига сирғаниб боради
+  const pos = sq => { const i = flipped ? 63 - sq : sq; return [(i & 7), (i >> 3)]; };
+  const slide = (from, to) => {
+    const el = boardEl.children[flipped ? 63 - to : to].querySelector('.pc');
+    if (!el) return;
+    const [fx, fy] = pos(from), [tx, ty] = pos(to);
+    el.style.transform = `translate(calc(var(--sq) * ${fx - tx}), calc(var(--sq) * ${fy - ty}))`;
+    requestAnimationFrame(() => requestAnimationFrame(() => { el.classList.add('moving'); el.style.transform = ''; }));
+  };
+  slide(m.from, m.to);
+  if (m.flag === 2) { const rk = { 62: [63, 61], 58: [56, 59], 6: [7, 5], 2: [0, 3] }[m.to]; slide(rk[0], rk[1]); }
+}
+
+function capturedBy(color) {                          // color томон олган доналар
+  const start = { 1: 8, 2: 2, 3: 2, 4: 2, 5: 1 }, have = { 1: 0, 2: 0, 3: 0, 4: 0, 5: 0 }, enemy = color ^ 8;
+  for (let i = 0; i < 64; i++) { const p = S.b[i]; if (p && (p & 8) === enemy && (p & 7) < 6) have[p & 7]++; }
+  let s = '', val = 0;
+  for (const t of [5, 4, 3, 2, 1]) { const n = Math.max(0, start[t] - have[t]); s += GLYPH[t].repeat(n); val += n * E.VAL[t]; }
+  return { s, val };
+}
+function renderInfo() {
+  const bottomColor = flipped ? 8 : 0, topColor = bottomColor ^ 8;
+  const name = c => {
+    if (opts.mode === 'pvp') return c ? 'Чёрные' : 'Белые';
+    if (c === opts.human) return (Kit.user && Kit.user.first_name) || 'Вы';
+    return `Компьютер · ${LEVEL_NAME[opts.level]}`;
+  };
+  const capW = capturedBy(0), capB = capturedBy(8);
+  for (const [el, c] of [[$('topPlayer'), topColor], [$('botPlayer'), bottomColor]]) {
+    el.querySelector('.ava').className = 'ava ' + (c ? 'b' : 'w');
+    el.querySelector('.ava').textContent = opts.mode === 'ai' && c !== opts.human ? '🤖' : GLYPH[6];
+    el.querySelector('.pname').textContent = name(c);
+    const mine = c ? capB : capW, other = c ? capW : capB, diff = Math.round((mine.val - other.val) / 100);
+    const caps = el.querySelector('.caps'); caps.textContent = mine.s;
+    if (diff > 0) { const d = document.createElement('span'); d.className = 'diff'; d.textContent = '+' + diff; caps.appendChild(d); }
+    el.classList.toggle('turn', !over && S.turn === c);
+  }
+  statusEl.textContent = over ? overText() : thinking ? 'Компьютер думает…' : E.inCheck(S) ? `Шах! Ход ${turnName(S.turn)}` : `Ход ${turnName(S.turn)}`;
+  $('modePill').textContent = opts.mode === 'ai' ? `🤖 ${LEVEL_NAME[opts.level]}` : '👥 Вдвоём';
+}
+function renderMoves() {
+  movesEl.innerHTML = '';
+  hist.forEach((h, i) => {
+    if (i % 2 === 0) { const n = document.createElement('span'); n.className = 'n'; n.textContent = (i / 2 + 1) + '.'; movesEl.appendChild(n); }
+    const s = document.createElement('span'); s.textContent = h.san;
+    if (i === hist.length - 1) s.className = 'cur';
+    movesEl.appendChild(s);
+  });
+  movesEl.scrollLeft = movesEl.scrollWidth; movesEl.scrollTop = movesEl.scrollHeight;
+}
+
+function overText() {
+  if (!over) return '';
+  if (over.type === 'mate') return `Мат! Победили ${over.winner ? 'чёрные' : 'белые'}`;
+  return { stalemate: 'Пат — ничья', fifty: 'Ничья: правило 50 ходов', repetition: 'Ничья: троекратное повторение', material: 'Ничья: недостаточно фигур' }[over.type];
+}
+
+async function showResult() {
+  Kit.panel(null);
+  let title, text, stats = [];
+  const total = parseInt(Kit.lsGet('chess_points'), 10) || 0;
+  if (over.type === 'mate' && opts.mode === 'ai') {
+    if (over.winner === opts.human) {
+      const pts = POINTS[opts.level], sum = total + pts;
+      Kit.lsSet('chess_points', sum); await Kit.submitBest('chess', sum);
+      title = 'Победа! 🏆'; text = `Вы поставили мат компьютеру (${LEVEL_NAME[opts.level]} уровень).`;
+      stats = [`+${pts} ${pts === 1 ? 'очко' : 'очков'}`, `Всего очков: ${sum}`];
+      A.seq([523, 659, 784, 1047], 0.1, 'square', 0.05, 0.13); Kit.haptic('success');
+    } else {
+      title = 'Мат'; text = 'Компьютер победил. Попробуйте ещё раз — или выберите уровень полегче.';
+      stats = [`Всего очков: ${total}`];
+      A.seq([392, 330, 262], 0.14, 'sawtooth', 0.05, 0.16); Kit.haptic('error');
+    }
+  } else {
+    title = over.type === 'mate' ? 'Мат!' : 'Ничья'; text = overText();
+    Kit.haptic('success');
+  }
+  stats.push(`Ходов: ${Math.ceil(hist.length / 2)}`);
+  Kit.panel({ title, text, stats, primary: { label: 'Новая партия', onClick: showSetup }, secondary: { label: 'Посмотреть доску', onClick: () => Kit.panel(null) } });
+}
+
+// ---------- Партияни сақлаш ----------
+const uci = m => E.sqName(m.from) + E.sqName(m.to) + (m.promo ? 'xnbrq'[m.promo - 1] : '');
+function save() {
+  Kit.lsSet(SAVE_KEY, JSON.stringify({ moves: hist.map(h => uci(h.m)), opts, flipped, over: !!over }));
+}
+function startGame(o, moves) {
+  aiToken++; thinking = false; pendingPromo = null; $('promo').classList.remove('show');
+  opts = o; S = E.fromFEN(E.START); hist = []; rep = { [key()]: 1 }; over = null; selected = -1;
+  flipped = o.mode === 'ai' ? o.human === 8 : false;
+  for (const u of moves || []) {
+    const m = E.legal(S).find(x => uci(x) === u);
+    if (!m) break;
+    const list = E.legal(S); let san = sanOf(m, list);
+    const und = E.make(S, m); const k = key(); rep[k] = (rep[k] || 0) + 1;
+    const next = E.legal(S), check = E.inCheck(S); if (check) san += next.length ? '+' : '#';
+    hist.push({ m, u: und, san, key: k });
+    over = result(next, check);
+  }
+  Kit.panel(null);
+  render(); save();
+  if (!over && !isHumanTurn()) aiMove();
+}
+
+// ---------- Созлаш ойнаси ----------
+function showSetup() {
+  let saved = null;
+  try { saved = JSON.parse(Kit.lsGet(SAVE_KEY) || 'null'); } catch (e) {}
+  const canResume = saved && saved.moves && saved.moves.length && !saved.over;
+  const sel = { mode: opts.mode, level: opts.level, color: opts.mode === 'ai' ? (opts.human ? 'b' : 'w') : 'w' };
+  Kit.panel({
+    title: 'Шахматы',
+    html: '<div class="lbl">Режим</div><div class="seg" data-k="mode"><button data-v="ai">🤖 С компьютером</button><button data-v="pvp">👥 Вдвоём</button></div>' +
+          '<div id="aiOpts"><div class="lbl">Сложность</div><div class="seg" data-k="level"><button data-v="1">Лёгкий</button><button data-v="2">Средний</button><button data-v="3">Сложный</button></div>' +
+          '<div class="lbl">Играю за</div><div class="seg" data-k="color"><button data-v="w">Белых</button><button data-v="b">Чёрных</button><button data-v="r">Случайно</button></div></div>',
+    primary: { label: 'Играть', onClick: () => {
+      const human = sel.color === 'r' ? (Math.random() < 0.5 ? 0 : 8) : sel.color === 'b' ? 8 : 0;
+      startGame({ mode: sel.mode, level: +sel.level, human: sel.mode === 'ai' ? human : 0 });
+    } },
+    secondary: canResume ? { label: 'Продолжить партию', onClick: () => startGame(saved.opts, saved.moves) } : null
+  });
+  const segs = document.querySelectorAll('.overlay .seg');
+  const sync = () => {
+    segs.forEach(s => s.querySelectorAll('button').forEach(b => b.classList.toggle('on', String(sel[s.dataset.k]) === b.dataset.v)));
+    const ai = document.getElementById('aiOpts'); if (ai) ai.style.display = sel.mode === 'ai' ? '' : 'none';
+  };
+  segs.forEach(s => s.addEventListener('click', e => { const b = e.target.closest('button'); if (!b) return; sel[s.dataset.k] = b.dataset.v; Kit.haptic('select'); sync(); }));
+  sync();
+}
+
+// ---------- Ўлчамлар ----------
+function layout() {
+  const wide = innerWidth > innerHeight && innerWidth >= 640;
+  const lay = getComputedStyle($('layout'));
+  const top = parseFloat(lay.paddingTop) || 54, bot = parseFloat(lay.paddingBottom) || 10;
+  const availH = innerHeight - top - bot - (wide ? 8 : 34 * 2 + 18 + 30 + 44 + 10 * 5);
+  const availW = wide ? innerWidth - 16 - Math.min(320, innerWidth * 0.4) - 16 : innerWidth - 16;
+  const sq = Math.max(30, Math.min(84, Math.floor(Math.min(availW, availH) / 8)));
+  document.documentElement.style.setProperty('--sq', sq + 'px');
+}
+
+boardEl.addEventListener('pointerdown', e => { const d = e.target.closest('.sq'); if (d) { e.preventDefault(); tap(+d.dataset.sq); } });
+$('bUndo').onclick = undo;
+$('bFlip').onclick = () => { flipped = !flipped; Kit.haptic('light'); save(); render(); };
+$('bNew').onclick = showSetup;
+$('bMenu').onclick = showSetup;
+Kit.soundButton($('bSound'));
+addEventListener('keydown', e => {
+  if (e.code === 'Enter') Kit.pressPrimary();
+  if ((e.ctrlKey || e.metaKey) && e.code === 'KeyZ') { e.preventDefault(); undo(); }
+});
+
+Kit.init({ game: 'chess', header: '#24272e', bg: '#24272e', bottomBar: '#24272e', back: Kit.HOME, onResize: () => { layout(); } });
+layout();
+render();
+showSetup();
+}
+</script>
+</body>
+</html>

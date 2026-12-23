@@ -8,12 +8,12 @@
     "cover": "games/fox/cover.svg"
   },
   {
-    "id": "snake",
-    "emoji": "🐍",
-    "title": "Змейка",
-    "desc": "Ешьте яблоки, растите и не врезайтесь в стены",
-    "path": "games/snake/index.html",
-    "cover": "games/snake/cover.svg"
+    "id": "chess",
+    "emoji": "♟️",
+    "title": "Шахматы",
+    "desc": "Играйте с компьютером (3 уровня) или вдвоём на одном телефоне",
+    "path": "games/chess/index.html",
+    "cover": "games/chess/cover.svg"
   },
   {
     "id": "2048",

@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>Игры</title>
-<meta name="claude:search" content="A Telegram Mini App game hub: a catalog of small mobile games shown as illustrated cards, each with its best score. Tap a card to play a fox platformer, snake, 2048, a one-tap flying bee, a brick breaker or a memory card game. Arcade game launcher with an Uzbek interface.">
+<meta name="claude:search" content="A Telegram Mini App game hub: a catalog of small mobile games shown as illustrated cards, each with its best score. Tap a card to play a fox platformer, chess against the computer, 2048, a one-tap flying bee, a brick breaker or a memory card game. Arcade game launcher with a Russian interface.">
 <script src="https://telegram.org/js/telegram-web-app.js"></script>
 <script src="shared/kit.js"></script>
 <style>
@@ -106,7 +106,7 @@
       if (!r.ok) throw new Error(r.status);
       const games = await r.json();
 
-      // Бот ҳаволаси орқали тўғридан-тўғри ўйин очиш: t.me/<бот>/<апп>?startapp=snake
+      // Бот ҳаволаси орқали тўғридан-тўғри ўйин очиш: t.me/<бот>/<апп>?startapp=chess
       const sp = Kit.startParam;
       let done = false; try { done = sessionStorage.getItem('sp_done') === '1'; } catch (e) {}
       const target = sp && !done && games.find(g => g.id === sp);
