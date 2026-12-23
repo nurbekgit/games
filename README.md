@@ -27,7 +27,26 @@ bot/bot.js            — бот (Node.js 18+, кутубхонасиз)
 
 Vercel ёки Netlify ҳам бўлади: папкани шунчаки юкланг.
 
-## 2. Ботни улаш
+## 2. Бот: Cloudflare Workers (тавсия этилади, бепул)
+
+`bot/worker.js` — webhook орқали ишлайдиган бот: сервер доим ёниқ турмайди.
+
+1. Cloudflare → **Workers & Pages → Create → Start with Hello World!** → номи `games-bot` → Deploy.
+2. **Edit code** → `bot/worker.js` ни тўлиқ қўйинг → Deploy.
+3. **Settings → Variables and Secrets**: `BOT_TOKEN`, `WEBAPP_URL`, `WEBHOOK_SECRET`, `ADMIN_ID`.
+4. **Settings → Bindings → Add → D1 database**: номи `DB` (статистика учун).
+5. Браузерда `https://games-bot.<субдомен>.workers.dev/setup?key=<WEBHOOK_SECRET>` ни очинг.
+
+Буйруқлар: `/start`, `/games`, `/id` (Telegram ID'ингизни кўрсатади), `/stats` (фақат `ADMIN_ID` эгаси учун).
+
+### Статистика қандай ишлайди
+- Ботга ёзган ҳар бир одам ва Mini App'ни очган ҳар бир одам D1 базасига ёзилади
+  (фақат Telegram ID ва вақт — исм ва бошқа маълумот сақланмайди).
+- Mini App `shared/kit.js` даги `TRACK_URL` манзилига хабар юборади; Worker Telegram имзосини
+  (initData, HMAC-SHA256) текширади, шунинг учун сохта маълумот ёзиб бўлмайди.
+- Worker манзили ўзгарса, `shared/kit.js` даги `TRACK_URL` ни янгиланг.
+
+## 2б. Бот: ўз серверингизда (Node.js)
 
 ```bash
 BOT_TOKEN=123456:ABC... WEBAPP_URL=https://<username>.github.io/<repo>/ node bot/bot.js

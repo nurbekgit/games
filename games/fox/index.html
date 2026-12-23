@@ -128,7 +128,7 @@ function lsSet(k, v) { Kit.lsSet(k, v); }
 
 function tgInit() {
   Kit.init({
-    header: '#4fb4ff', bg: '#2a1d12', bottomBar: '#2a1d12', back: Kit.HOME,
+    game: 'fox', header: '#4fb4ff', bg: '#2a1d12', bottomBar: '#2a1d12', back: Kit.HOME,
     onResize: resize, onPause: () => { if (state === 'play') pause(); }
   });
 }

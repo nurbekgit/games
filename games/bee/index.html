@@ -269,7 +269,7 @@ addEventListener('keydown', e => {
 document.getElementById('bPause').onclick = pause;
 Kit.soundButton(document.getElementById('bSound'));
 
-Kit.init({ header: '#4fb4ff', bg: '#7cc8f2', bottomBar: '#b0693a', back: Kit.HOME, onPause: pause, onResize: resize });
+Kit.init({ game: 'bee', header: '#4fb4ff', bg: '#7cc8f2', bottomBar: '#b0693a', back: Kit.HOME, onPause: pause, onResize: resize });
 resize();
 hexPat = makeHexPattern();
 reset();

@@ -235,7 +235,7 @@ document.getElementById('bNew').onclick = () => {
 Kit.soundButton(document.getElementById('bSound'));
 if (Kit.isDesktop) document.getElementById('hint').textContent = 'Стрелки или WASD — сдвиг плиток. Ctrl+Z — отменить ход.';
 
-Kit.init({ header: '#1e2136', bg: '#1e2136', bottomBar: '#1e2136', back: Kit.HOME, onPause: () => saveBest(), onResize: layout });
+Kit.init({ game: '2048', header: '#1e2136', bg: '#1e2136', bottomBar: '#1e2136', back: Kit.HOME, onPause: () => saveBest(), onResize: layout });
 addEventListener('pagehide', saveBest);
 
 // Олдинги ўйинни тиклаймиз (агар бўлса)

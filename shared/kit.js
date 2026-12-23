@@ -108,9 +108,22 @@
     btn.addEventListener('click', () => { audio.toggle(); audio.unlock(); sync(); });
   }
 
+  // ---------- Статистика: ўйин очилганини ботга (Cloudflare Worker) хабар қилиш ----------
+  // Worker манзили ўзгарса, шу ерни янгиланг. Бўш қолдирсангиз, статистика юборилмайди.
+  const TRACK_URL = 'https://games-bot.nurbek779.workers.dev/track';
+  function track(kind, game) {
+    if (!inTG || !TRACK_URL || !TG.initData) return;
+    try {
+      const body = JSON.stringify({ initData: TG.initData, kind: kind, game: game || null });
+      if (navigator.sendBeacon && navigator.sendBeacon(TRACK_URL, body)) return;
+      fetch(TRACK_URL, { method: 'POST', body: body, mode: 'no-cors', keepalive: true }).catch(() => {});
+    } catch (e) {}
+  }
+
   // ---------- Telegram'ни созлаш ----------
   // opts: header, bg, bottomBar — ранглар; back — орқага қайтиш манзили;
   //       onPause — ўйин фонга кетганда; onResize — ўлчам ўзгарганда
+  //       game — ўйин id'си (статистика учун), hub — рўйхат саҳифаси бўлса true
   function init(o) {
     o = o || {};
     const root = document.documentElement;
@@ -138,6 +151,7 @@
         } catch (e) {}
       }
     }
+    if (o.game) track('play', o.game); else if (o.hub) track('open');
     if (o.onPause) document.addEventListener('visibilitychange', () => { if (document.hidden) o.onPause(); });
     if (o.onResize) addEventListener('resize', o.onResize);
     addEventListener('contextmenu', e => e.preventDefault());
@@ -204,6 +218,6 @@
   window.Kit = {
     TG, inTG, v, user, startParam, HOME, isDesktop,
     lsGet, lsSet, store, getBest, submitBest, haptic, audio, soundButton,
-    init, swipe, panel, panelOpen, pressPrimary, fmt
+    init, track, swipe, panel, panelOpen, pressPrimary, fmt
   };
 })();

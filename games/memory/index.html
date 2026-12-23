@@ -180,7 +180,7 @@ addEventListener('keydown', e => {
 document.getElementById('bPause').onclick = pause;
 Kit.soundButton(document.getElementById('bSound'));
 
-Kit.init({ header: '#0d3b45', bg: '#0d3b45', bottomBar: '#0d3b45', back: Kit.HOME, onPause: pause, onResize: layout });
+Kit.init({ game: 'memory', header: '#0d3b45', bg: '#0d3b45', bottomBar: '#0d3b45', back: Kit.HOME, onPause: pause, onResize: layout });
 setup(1); layout(); hud();
 Kit.panel({
   title: 'Найди пару',

@@ -64,7 +64,7 @@
 <script>
 {
   const Kit = window.Kit;
-  Kit.init({ header: 'secondary_bg_color', bg: 'secondary_bg_color', bottomBar: 'secondary_bg_color' });
+  Kit.init({ header: 'secondary_bg_color', bg: 'secondary_bg_color', bottomBar: 'secondary_bg_color', hub: true });
 
   const name = Kit.user && Kit.user.first_name;
   document.getElementById('hello').textContent = name ? `Привет, ${name}! Во что сыграем сегодня?` : 'Привет! Во что сыграем сегодня?';

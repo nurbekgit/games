@@ -301,7 +301,7 @@ addEventListener('keyup', e => {
 document.getElementById('bPause').onclick = pause;
 Kit.soundButton(document.getElementById('bSound'));
 
-Kit.init({ header: '#0f1230', bg: '#0f1230', bottomBar: '#0f1230', back: Kit.HOME, onPause: pause, onResize: resize });
+Kit.init({ game: 'bricks', header: '#0f1230', bg: '#0f1230', bottomBar: '#0f1230', back: Kit.HOME, onPause: pause, onResize: resize });
 resize();
 newGame(); state = 'menu';
 Kit.panel({

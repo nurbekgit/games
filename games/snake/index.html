@@ -229,7 +229,7 @@ pad.querySelectorAll('.pb').forEach(b => {
 document.getElementById('bPause').onclick = () => { state === 'play' ? pause() : state === 'pause' && resume(); };
 Kit.soundButton(document.getElementById('bSound'));
 
-Kit.init({ header: '#10261a', bg: '#10261a', bottomBar: '#10261a', back: Kit.HOME, onPause: pause, onResize: resize });
+Kit.init({ game: 'snake', header: '#10261a', bg: '#10261a', bottomBar: '#10261a', back: Kit.HOME, onPause: pause, onResize: resize });
 reset();
 resize();
 Kit.getBest('snake').then(b => { best = b; updateHud(); });
