@@ -1,0 +1,94 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+<title>Башня</title>
+<script src="https://telegram.org/js/telegram-web-app.js"></script>
+<script src="../../shared/kit.js"></script>
+<link rel="stylesheet" href="../../shared/game.css">
+<style>
+  :root{--game-bg:#24305e}
+  canvas{position:absolute;inset:0;width:100%;height:100%;touch-action:none}
+  #big{position:absolute;left:0;right:0;text-align:center;font-weight:900;font-size:64px;line-height:1;color:#fff;text-shadow:0 4px 0 #0003;pointer-events:none}
+</style>
+</head>
+<body>
+<div class="hud">
+  <a class="hbtn kit-back" href="../../index.html" aria-label="Все игры">‹</a>
+  <div class="pill">🏆 <span id="hB">0</span></div>
+  <div class="grow"></div>
+  <button class="hbtn" id="bSound" aria-label="Звук">🔊</button>
+  <button class="hbtn" id="bPause" aria-label="Пауза">⏸</button>
+</div>
+<div id="safeProbe" style="position:fixed;bottom:0;width:0;height:var(--safe-bottom);visibility:hidden"></div>
+<canvas id="cv"></canvas><div id="big"></div>
+<script>
+{
+const Kit = window.Kit, A = Kit.audio, $ = id => document.getElementById(id);
+const rnd = n => (Math.random() * n) | 0;
+const hudBottom = () => document.querySelector('.hud').getBoundingClientRect().bottom;
+const safeBottom = () => parseFloat(getComputedStyle($('safeProbe')).height) || 0;
+const cv = $('cv'), x = cv.getContext('2d'), HT = 24, FULL = 100;
+let W, H, D, K, cy, st = [], mv = null, bits = [], rings = [], cam = 0, state = 'menu', streak = 0, hue = 200, t0 = 0;
+function layout() { D = Math.min(3, devicePixelRatio || 1); W = innerWidth; H = innerHeight; cv.width = W * D; cv.height = H * D; K = Math.min(W / 250, H / 480); cy = H * .56; $('big').style.top = hudBottom() + 14 + 'px'; }
+const P = (X, Y, Z) => [W / 2 + (X - Z) * .866 * K, cy + (X + Z) * .5 * K - (Y - cam) * K];
+const col = (i, l) => `hsl(${(hue + i * 7) % 360} 72% ${l}%)`;
+function poly(a, c) { x.fillStyle = c; x.strokeStyle = c; x.lineWidth = .7; x.beginPath(); a.forEach((p, i) => i ? x.lineTo(p[0], p[1]) : x.moveTo(p[0], p[1])); x.closePath(); x.fill(); x.stroke(); }
+function block(b, y, h) {                             // b: x,z — марказ; w,d — ўлчам
+  const a = b.x - b.w / 2, c = b.x + b.w / 2, e = b.z - b.d / 2, f = b.z + b.d / 2, t = y + h;
+  poly([P(a, t, f), P(c, t, f), P(c, y, f), P(a, y, f)], col(b.i, 44)); poly([P(c, t, f), P(c, t, e), P(c, y, e), P(c, y, f)], col(b.i, 34)); poly([P(a, t, e), P(c, t, e), P(c, t, f), P(a, t, f)], col(b.i, 62));
+}
+function spawn() {
+  const p = st[st.length - 1], n = st.length, ax = n & 1 ? 'x' : 'z';
+  mv = { x: p.x, z: p.z, w: p.w, d: p.d, i: n, ax, t: 0, o: p[ax], sp: Math.min(2.7, 1.15 + n * .025) }; mv[ax] = mv.o - 130;
+}
+function place() {
+  if (state !== 'play' || !mv) return; const p = st[st.length - 1], ax = mv.ax, sz = ax === 'x' ? 'w' : 'd', d = mv[ax] - p[ax], y = st.length * HT;
+  if (Math.abs(d) >= p[sz]) { bits.push({ ...mv, y, vy: 0, back: false }); mv = null; return over(); }
+  const b = { x: mv.x, z: mv.z, w: mv.w, d: mv.d, i: mv.i };
+  if (Math.abs(d) < 4) {
+    b[ax] = p[ax]; streak++; rings.push({ b, y, t: 0 }); if (streak >= 3) { b.w = Math.min(FULL, b.w + 6); b.d = Math.min(FULL, b.d + 6); }
+    A.tone(440 * Math.pow(1.0595, Math.min(streak, 14) * 2), .16, 'triangle', .1); Kit.haptic('medium');
+  } else {
+    streak = 0; b[sz] = p[sz] - Math.abs(d); b[ax] = p[ax] + d / 2;
+    const c = { ...b, y, vy: 0, back: d < 0 }; c[sz] = Math.abs(d); c[ax] = d > 0 ? b[ax] + b[sz] / 2 + d / 2 : b[ax] - b[sz] / 2 + d / 2; bits.push(c); A.tone(230, .09, 'square', .05); Kit.haptic('light');
+  }
+  st.push(b); $('big').textContent = st.length - 1; spawn();
+}
+async function over() {
+  state = 'over'; const s = st.length - 1; A.seq([392, 330, 262], .14, 'sawtooth', .05, .16); Kit.haptic('error'); const r = await Kit.submitBest('tower', s); hud();
+  setTimeout(() => Kit.panel({ title: 'Башня готова!', stats: [`Этажей: ${s}`, `🏆 Рекорд: ${r.best}${r.isNew ? ' — новый!' : ''}`], primary: { label: 'Строить снова', onClick: newGame } }), 1000);
+}
+function hud() { Kit.getBest('tower').then(b => $('hB').textContent = b); }
+function step(dt) {
+  if (state === 'play' && mv) { mv.t += dt * mv.sp; mv[mv.ax] = mv.o - 130 * Math.cos(mv.t * 1.9); }
+  cam += ((st.length - 1) * HT - cam) * Math.min(1, dt * 5); bits.forEach(b => { b.vy -= 620 * dt; b.y += b.vy * dt; }); bits = bits.filter(b => b.y > cam - 700); rings.forEach(r => r.t += dt); rings = rings.filter(r => r.t < .5);
+}
+function draw() {
+  x.setTransform(D, 0, 0, D, 0, 0); const n = st.length, G = x.createLinearGradient(0, 0, 0, H); G.addColorStop(0, `hsl(${(hue + n * 7 + 40) % 360} 42% 26%)`); G.addColorStop(1, `hsl(${(hue + n * 7 + 80) % 360} 48% 48%)`); x.fillStyle = G; x.fillRect(0, 0, W, H);
+  bits.filter(b => b.back).forEach(b => block(b, b.y, HT));
+  const from = Math.max(0, n - 26); if (!from) block({ ...st[0] }, -500, 500 + HT); for (let i = Math.max(1, from); i < n; i++) block(st[i], i * HT, HT);
+  rings.forEach(r => { const k = r.t / .5, e = 6 + k * 22, b = r.b, a = b.x - b.w / 2 - e, c = b.x + b.w / 2 + e, f = b.z - b.d / 2 - e, g = b.z + b.d / 2 + e; x.strokeStyle = `rgba(255,255,255,${1 - k})`; x.lineWidth = 3; x.beginPath(); [P(a, r.y, f), P(c, r.y, f), P(c, r.y, g), P(a, r.y, g)].forEach((p, i) => i ? x.lineTo(...p) : x.moveTo(...p)); x.closePath(); x.stroke(); });
+  if (mv && state !== 'menu') block(mv, n * HT, HT); bits.filter(b => !b.back).forEach(b => block(b, b.y, HT));
+}
+function frame(n) { requestAnimationFrame(frame); const dt = Math.min(.05, (n - t0) / 1000 || 0); t0 = n; if (state !== 'pause') step(dt); draw(); }
+function reset() { hue = rnd(360); st = [{ x: 0, z: 0, w: FULL, d: FULL, i: 0 }]; bits = []; rings = []; streak = 0; cam = 0; mv = null; $('big').textContent = ''; }
+function newGame() { Kit.panel(null); reset(); state = 'play'; $('big').textContent = 0; spawn(); }
+cv.addEventListener('pointerdown', e => { e.preventDefault(); place(); });
+addEventListener('keydown', e => { if (e.code === 'Space' && !Kit.panelOpen() && !e.repeat) { e.preventDefault(); e.stopImmediatePropagation(); place(); } });
+function pause() { if (state !== 'play') return; state = 'pause'; Kit.panel({ title: 'Пауза', stats: [`Этажей: ${st.length - 1}`], primary: { label: 'Продолжить', onClick: () => { Kit.panel(null); state = 'play'; } }, secondary: { label: 'Начать заново', onClick: newGame } }); }
+function menu() { reset(); state = 'menu'; hud(); requestAnimationFrame(frame); Kit.panel({ title: 'Башня', html: '👆 Коснитесь экрана, когда блок окажется над башней.<br>✂️ Всё, что выступает за край, отрезается.<br>✨ Три точных попадания подряд — и блоки снова растут.', primary: { label: 'Начать', onClick: newGame } }); }
+addEventListener('keydown', e => {
+  if ((e.code === 'Enter' || e.code === 'Space') && Kit.panelOpen()) { e.preventDefault(); Kit.pressPrimary(); }
+  else if (e.code === 'Escape') pause();
+});
+$('bPause').onclick = pause;
+Kit.soundButton($('bSound'));
+document.addEventListener('pointerdown', () => A.unlock());
+Kit.init({ game: 'tower', header: '#24305e', bg: '#24305e', bottomBar: '#24305e', back: Kit.HOME, onPause: pause, onResize: layout });
+layout(); menu();
+}
+</script>
+</body>
+</html>

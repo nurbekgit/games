@@ -1,0 +1,113 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+<title>Угадай слово</title>
+<script src="https://telegram.org/js/telegram-web-app.js"></script>
+<script src="../../shared/kit.js"></script>
+<script src="words.js"></script>
+<link rel="stylesheet" href="../../shared/game.css">
+<style>
+  :root{--game-bg:#1d2a33}
+  #grid{position:absolute;left:50%;transform:translateX(-50%);display:grid;grid-template-columns:repeat(5,1fr);gap:6px}
+  .c{display:grid;place-items:center;border-radius:10px;border:2px solid #42586a;font-weight:900;text-transform:uppercase;line-height:1}
+  .c.f{border-color:#8aa3b8;animation:pp .1s}
+  .c.g,.k.g{background:#3aa35a;border-color:#3aa35a}.c.y,.k.y{background:#d79a1e;border-color:#d79a1e}.c.n{background:#3b4c59;border-color:#3b4c59}.k.n{background:#25333d;color:#7f93a3}
+  .c.flip{animation:fl .3s}
+  @keyframes pp{50%{transform:scale(1.1)}}@keyframes fl{0%{transform:scaleY(1)}50%{transform:scaleY(0)}100%{transform:scaleY(1)}}
+  .shake{animation:sh .3s}@keyframes sh{20%,60%{translate:-6px}40%,80%{translate:6px}}
+  #kb{position:absolute;left:4px;right:4px;bottom:calc(8px + var(--safe-bottom));display:grid;gap:6px;max-width:560px;margin:0 auto}
+  .kr{display:flex;gap:4px;justify-content:center}
+  .k{flex:1 1 0;max-width:46px;min-width:0;height:46px;border:0;border-radius:7px;background:#5b7385;color:#fff;font:800 17px/1 inherit;font-family:inherit;text-transform:uppercase;padding:0;cursor:pointer}
+  .k.w{flex:1.6;max-width:74px;font-size:19px}.k.e{background:#f5862a}
+  #toast{position:absolute;left:50%;transform:translateX(-50%);background:#fff;color:#1d2a33;font-weight:800;font-size:14px;border-radius:10px;padding:9px 14px;opacity:0;transition:opacity .2s;pointer-events:none;z-index:9;white-space:nowrap}
+</style>
+</head>
+<body>
+<div class="hud">
+  <a class="hbtn kit-back" href="../../index.html" aria-label="Все игры">‹</a>
+  <div class="pill" id="hM">Слово дня</div>
+  <div class="pill">🔥 <span id="hS">0</span></div>
+  <div class="grow"></div>
+  <button class="hbtn" id="bSound" aria-label="Звук">🔊</button>
+  <button class="hbtn" id="bPause" aria-label="Пауза">⏸</button>
+</div>
+<div id="safeProbe" style="position:fixed;bottom:0;width:0;height:var(--safe-bottom);visibility:hidden"></div>
+<div id="grid"></div><div id="toast"></div><div id="kb"></div>
+<script>
+{
+const Kit = window.Kit, A = Kit.audio, $ = id => document.getElementById(id);
+const rnd = n => (Math.random() * n) | 0;
+const hudBottom = () => document.querySelector('.hud').getBoundingClientRect().bottom;
+const safeBottom = () => parseFloat(getComputedStyle($('safeProbe')).height) || 0;
+const ANS = window.WORDS.answers.split(' '), ALL = new Set(window.WORDS.all.split(' ').concat(ANS));
+const KEYS = ['йцукенгшщзхъ', 'фывапролджэ', '⏎ячсмитьбю⌫'], keys = {}, cells = [];
+let word = '', rows = [], cur = '', state = 'menu', daily = true, streak = 0, busy = false, gen = 0;
+const now = new Date(), day = Math.floor(Date.UTC(now.getFullYear(), now.getMonth(), now.getDate()) / 864e5);
+for (let i = 0; i < 30; i++) { const d = document.createElement('div'); d.className = 'c'; $('grid').appendChild(d); cells.push(d); }
+KEYS.forEach(r => { const row = document.createElement('div'); row.className = 'kr'; [...r].forEach(ch => { const b = document.createElement('button'); b.className = 'k' + (ch === '⏎' ? ' w e' : ch === '⌫' ? ' w' : ''); b.textContent = ch; b.setAttribute('aria-label', ch === '⏎' ? 'Ввод' : ch === '⌫' ? 'Стереть' : ch); b.onpointerdown = e => { e.preventDefault(); A.unlock(); key(ch); }; keys[ch] = b; row.appendChild(b); }); $('kb').appendChild(row); });
+function layout() {
+  const t = hudBottom() + 6, h = innerHeight - t - 172 - safeBottom(), s = Math.floor(Math.min((innerWidth - 60) / 5, (h - 34) / 6, 66));
+  Object.assign($('grid').style, { top: t + Math.max(0, (h - s * 6 - 30) / 2) + 'px', width: s * 5 + 24 + 'px', gridAutoRows: s + 'px', fontSize: s * .55 + 'px' }); $('toast').style.top = t + 4 + 'px';
+}
+function toast(s) { $('toast').textContent = s; $('toast').style.opacity = 1; clearTimeout(toast.t); toast.t = setTimeout(() => $('toast').style.opacity = 0, 1300); }
+function mark(guess, w) {                             // такрорланган ҳарфлар тўғри саналади
+  const r = Array(5).fill('n'), left = {}; for (let i = 0; i < 5; i++) if (guess[i] === w[i]) r[i] = 'g'; else left[w[i]] = (left[w[i]] || 0) + 1;
+  for (let i = 0; i < 5; i++) if (r[i] === 'n' && left[guess[i]]) { r[i] = 'y'; left[guess[i]]--; } return r;
+}
+const rank = { n: 1, y: 2, g: 3 };
+function paintKey(ch, m) { const b = keys[ch], o = b.dataset.m; if (!o || rank[m] > rank[o]) { if (o) b.classList.remove(o); b.classList.add(m); b.dataset.m = m; } }
+function paint() {
+  cells.forEach(c => { c.className = 'c'; c.textContent = ''; }); Object.values(keys).forEach(b => { b.classList.remove('g', 'y', 'n'); delete b.dataset.m; });
+  rows.forEach((g, r) => mark(g, word).forEach((m, i) => { const c = cells[r * 5 + i]; c.textContent = g[i]; c.classList.add(m); paintKey(g[i], m); })); typing();
+}
+function typing() { if (rows.length < 6) for (let i = 0; i < 5; i++) { const c = cells[rows.length * 5 + i]; c.textContent = cur[i] || ''; c.classList.toggle('f', !!cur[i]); } }
+function bad(s) { toast(s); Kit.haptic('error'); A.tone(180, .1, 'square', .03); const r = cells.slice(rows.length * 5, rows.length * 5 + 5); r.forEach(c => c.classList.add('shake')); setTimeout(() => r.forEach(c => c.classList.remove('shake')), 320); }
+function key(ch) {
+  if (state !== 'play' || busy) return;
+  if (ch === '⌫') { cur = cur.slice(0, -1); typing(); return; }
+  if (ch === '⏎') return enter();
+  if (cur.length < 5) { cur += ch; A.tone(520, .03, 'triangle', .05); Kit.haptic('select'); typing(); }
+}
+function save() { if (daily) Kit.store.set('word_daily', day + ':' + rows.join(',')); }
+async function enter() {
+  if (cur.length < 5) return bad('Нужно пять букв'); if (!ALL.has(cur)) return bad('Такого слова нет в словаре');
+  busy = true; const my = gen, g = cur, r = rows.length, m = mark(g, word); rows.push(g); cur = ''; save();
+  for (let i = 0; i < 5; i++) { const c = cells[r * 5 + i]; c.classList.add('flip'); await new Promise(q => setTimeout(q, 130)); if (my !== gen) return; c.classList.add(m[i]); A.tone({ n: 260, y: 420, g: 640 }[m[i]], .07, 'triangle', .07); }
+  g.split('').forEach((ch, i) => paintKey(ch, m[i])); await new Promise(q => setTimeout(q, 250)); if (my !== gen) return; busy = false;
+  if (g === word) finish(true); else if (rows.length === 6) finish(false);
+}
+async function finish(ok) {
+  state = 'over'; if (ok) streak++; const done = streak; const r = ok ? await Kit.submitBest('word', streak) : { best: await Kit.getBest('word') }; if (!ok) streak = 0; Kit.store.set('word_streak', streak); hud();
+  if (ok) { A.seq([523, 659, 784, 1047], .08, 'square', .05, .1); Kit.haptic('success'); } else { A.seq([392, 330, 262], .14, 'sawtooth', .05, .16); Kit.haptic('error'); }
+  result(ok, [ok ? `Попыток: ${rows.length} из 6` : 'Загаданное слово:', ok ? `🔥 Серия побед: ${done}` : word.toUpperCase(), `🏆 Лучшая серия: ${r.best}`]);
+}
+function result(ok, stats) { Kit.panel({ title: ok ? 'Угадали!' : 'Не угадали', text: daily ? 'Новое слово дня появится завтра.' : '', stats, primary: { label: 'Случайное слово', onClick: () => start(false) } }); }
+function hud() { $('hM').textContent = daily ? 'Слово дня' : 'Случайное'; $('hS').textContent = streak; }
+const dailyWord = () => ANS[((day * 7919) % ANS.length + ANS.length) % ANS.length];
+async function start(d) {
+  const my = ++gen; busy = false; daily = d; cur = ''; rows = []; word = d ? dailyWord() : ANS[rnd(ANS.length)]; state = 'load'; hud();
+  if (d) { const s = await Kit.store.get('word_daily') || ''; if (my !== gen) return; const [k, v] = s.split(':'); if (+k === day && v) rows = v.split(',').filter(w => w.length === 5).slice(0, 6); }
+  paint(); Kit.panel(null); const ok = rows[rows.length - 1] === word;
+  if (ok || rows.length === 6) { state = 'over'; result(ok, ['Сегодняшнее слово: ' + word.toUpperCase()]); } else state = 'play';
+}
+addEventListener('keydown', e => { if (Kit.panelOpen() || e.ctrlKey || e.metaKey) return; const k = e.key.toLowerCase().replace('ё', 'е'); if (k === 'enter') { e.preventDefault(); e.stopImmediatePropagation(); key('⏎'); } else if (k === 'backspace') key('⌫'); else if (/^[а-я]$/.test(k)) key(k); });
+function pause() { if (state !== 'play' || busy) return; state = 'pause'; Kit.panel({ title: 'Пауза', primary: { label: 'Продолжить', onClick: () => { Kit.panel(null); state = 'play'; } }, secondary: { label: 'В меню', onClick: menu } }); }
+function menu() {
+  state = 'menu'; gen++; Kit.store.get('word_streak').then(s => { streak = parseInt(s, 10) || 0; hud(); });
+  Kit.panel({ title: 'Угадай слово', html: 'Угадайте слово из пяти букв за шесть попыток.<br>🟩 Буква стоит на своём месте.<br>🟨 Буква есть, но в другом месте.<br>⬛ Такой буквы в слове нет.<br>Вместо «ё» пишите «е».', primary: { label: 'Слово дня', onClick: () => start(true) }, secondary: { label: 'Случайное слово', onClick: () => start(false) } });
+}
+addEventListener('keydown', e => {
+  if ((e.code === 'Enter' || e.code === 'Space') && Kit.panelOpen()) { e.preventDefault(); Kit.pressPrimary(); }
+  else if (e.code === 'Escape') pause();
+});
+$('bPause').onclick = pause;
+Kit.soundButton($('bSound'));
+document.addEventListener('pointerdown', () => A.unlock());
+Kit.init({ game: 'word', header: '#1d2a33', bg: '#1d2a33', bottomBar: '#1d2a33', back: Kit.HOME, onPause: pause, onResize: layout });
+layout(); menu();
+}
+</script>
+</body>
+</html>

@@ -1,0 +1,143 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+<title>Блоки</title>
+<script src="https://telegram.org/js/telegram-web-app.js"></script>
+<script src="../../shared/kit.js"></script>
+<link rel="stylesheet" href="../../shared/game.css">
+<style>
+  :root{--game-bg:#16264d}
+  canvas{position:absolute;inset:0;width:100%;height:100%;touch-action:none}
+</style>
+</head>
+<body>
+<div class="hud">
+  <a class="hbtn kit-back" href="../../index.html" aria-label="Все игры">‹</a>
+  <div class="pill">⭐ <span id="hS">0</span></div>
+  <div class="pill">🏆 <span id="hB">0</span></div>
+  <div class="grow"></div>
+  <button class="hbtn" id="bSound" aria-label="Звук">🔊</button>
+  <button class="hbtn" id="bPause" aria-label="Пауза">⏸</button>
+</div>
+<div id="safeProbe" style="position:fixed;bottom:0;width:0;height:var(--safe-bottom);visibility:hidden"></div>
+<canvas id="cv"></canvas>
+<script>
+{
+const Kit = window.Kit, A = Kit.audio, $ = id => document.getElementById(id);
+const rnd = n => (Math.random() * n) | 0;
+const hudBottom = () => document.querySelector('.hud').getBoundingClientRect().bottom;
+const safeBottom = () => parseFloat(getComputedStyle($('safeProbe')).height) || 0;
+const N = 10, cv = $('cv'), x = cv.getContext('2d');
+const COL = ['', '#ff6b5e', '#ffb03f', '#ffe05c', '#5fd36a', '#48c9e0', '#5b8dff', '#b57bff', '#ff7ec0'];
+const BASE = [['1', 2], ['11', 3], ['111', 3], ['1111', 2], ['11111', 1], ['11/11', 3], ['111/111/111', 1.2], ['10/11', 3], ['100/100/111', 1.5], ['100/111', 2], ['001/111', 2], ['010/111', 2], ['110/011', 1.3], ['011/110', 1.3], ['111/111', 1]];
+const parse = s => s.split('/').map(r => [...r].map(Number));
+const rot = p => p[0].map((_, i) => p.map(r => r[i]).reverse());
+let g, tray = [], score = 0, state = 'menu', drag = null, fx = [], combo = 0, W, H, D, S, bx, by, ty, TS, raf = 0, pops = [];
+
+function layout() {
+  D = Math.min(3, devicePixelRatio || 1); W = innerWidth; H = innerHeight; cv.width = W * D; cv.height = H * D;
+  const t = hudBottom() + 8, h = H - t - 16 - safeBottom(); S = Math.floor(Math.min((W - 20) / N, h / (N + 4), 46));
+  bx = (W - S * N) / 2; by = t + Math.max(0, (h - S * (N + 4)) / 2); ty = by + S * N + S * .5; TS = S * .6; draw();
+}
+function piece() {
+  let r = Math.random() * BASE.reduce((a, b) => a + b[1], 0), p = BASE[0][0];
+  for (const [s, w] of BASE) { r -= w; if (r <= 0) { p = s; break; } }
+  p = parse(p); for (let k = rnd(4); k--;) p = rot(p);
+  return { p, col: 1 + rnd(8), n: p.flat().reduce((a, b) => a + b) };
+}
+const fits = (p, r, c) => p.every((row, i) => row.every((v, j) => !v || (r + i >= 0 && r + i < N && c + j >= 0 && c + j < N && !g[r + i][c + j])));
+const anyFit = p => { for (let r = 0; r <= N - p.length; r++) for (let c = 0; c <= N - p[0].length; c++) if (fits(p, r, c)) return true; return false; };
+function deal() { let k = 0; do tray = [piece(), piece(), piece()]; while (!tray.some(t => anyFit(t.p)) && ++k < 200); }
+
+function box(cx, cy, s, col, a) {
+  x.globalAlpha = a === undefined ? 1 : a; const m = s * .05, r = s * .2;
+  x.fillStyle = col; x.beginPath(); x.roundRect(cx + m, cy + m, s - m * 2, s - m * 2, r); x.fill();
+  x.fillStyle = 'rgba(0,0,0,.2)'; x.beginPath(); x.roundRect(cx + m, cy + s * .72, s - m * 2, s * .23, r * .9); x.fill();
+  x.fillStyle = 'rgba(255,255,255,.38)'; x.beginPath(); x.roundRect(cx + s * .18, cy + s * .15, s * .4, s * .12, s * .06); x.fill(); x.globalAlpha = 1;
+}
+function drawPiece(t, px, py, s, a) { t.p.forEach((row, i) => row.forEach((v, j) => { if (v) box(px + j * s, py + i * s, s, COL[t.col], a); })); }
+const slot = i => ({ cx: W / 2 + (i - 1) * Math.min(W, S * N + 20) / 3, cy: ty + S * 1.65 });
+function dropCell() {
+  const t = tray[drag.i], px = drag.x - t.p[0].length * S / 2, py = drag.y - t.p.length * S - S * 1.1;
+  return { px, py, c: Math.round((px - bx) / S), r: Math.round((py - by) / S) };
+}
+function linesFor(G) {
+  const rs = [], cs = []; for (let i = 0; i < N; i++) { if (G[i].every(Boolean)) rs.push(i); if (G.every(r => r[i])) cs.push(i); } return { rs, cs };
+}
+function draw(now) {
+  if (!g) return; x.setTransform(D, 0, 0, D, 0, 0); x.clearRect(0, 0, W, H);
+  x.fillStyle = '#0e1a38'; x.beginPath(); x.roundRect(bx - 5, by - 5, S * N + 10, S * N + 10, 12); x.fill();
+  for (let r = 0; r < N; r++) for (let c = 0; c < N; c++) {
+    if (g[r][c]) box(bx + c * S, by + r * S, S, COL[g[r][c]]);
+    else { x.fillStyle = '#1d2f5e'; x.beginPath(); x.roundRect(bx + c * S + 1.5, by + r * S + 1.5, S - 3, S - 3, S * .16); x.fill(); }
+  }
+  if (drag) {
+    const t = tray[drag.i], d = dropCell();
+    if (fits(t.p, d.r, d.c)) {
+      const G = g.map(r => r.slice()); t.p.forEach((row, i) => row.forEach((v, j) => { if (v) G[d.r + i][d.c + j] = 1; }));
+      const L = linesFor(G); x.fillStyle = 'rgba(255,255,255,.22)'; L.rs.forEach(r => x.fillRect(bx, by + r * S, S * N, S)); L.cs.forEach(c => x.fillRect(bx + c * S, by, S, S * N));
+      drawPiece(t, bx + d.c * S, by + d.r * S, S, .45);
+    }
+  }
+  tray.forEach((t, i) => { if (!t || (drag && drag.i === i)) return; const q = slot(i), k = anyFit(t.p) ? 1 : .35; drawPiece(t, q.cx - t.p[0].length * TS / 2, q.cy - t.p.length * TS / 2, TS, k); });
+  if (drag) { const d = dropCell(); drawPiece(tray[drag.i], d.px, d.py, S, .95); }
+  const n = now || performance.now();
+  fx = fx.filter(f => n - f.t < 320); fx.forEach(f => { const k = Math.max(0, (n - f.t) / 320), s = S * (1 - k); box(bx + f.c * S + (S - s) / 2, by + f.r * S + (S - s) / 2, s, COL[f.col], 1 - k); });
+  pops = pops.filter(p => n - p.t < 900); pops.forEach(p => { const k = Math.max(0, (n - p.t) / 900); x.globalAlpha = 1 - k; x.font = `900 ${S * .95}px system-ui,sans-serif`; x.textAlign = 'center'; x.lineWidth = 6; x.strokeStyle = '#16264d'; x.fillStyle = '#ffe05c'; const yy = by + S * N / 2 - k * S * 1.5; x.strokeText(p.s, W / 2, yy); x.fillText(p.s, W / 2, yy); x.globalAlpha = 1; });
+  if (fx.length || pops.length) { cancelAnimationFrame(raf); raf = requestAnimationFrame(draw); }
+}
+function hud() { $('hS').textContent = Kit.fmt(score); Kit.getBest('blocks').then(b => $('hB').textContent = Kit.fmt(Math.max(b, score))); }
+function drop(i, r, c) {
+  const t = tray[i]; if (!t || !fits(t.p, r, c)) return false;
+  t.p.forEach((row, a) => row.forEach((v, b) => { if (v) g[r + a][c + b] = t.col; })); tray[i] = null; score += t.n;
+  const L = linesFor(g), n = L.rs.length + L.cs.length, now = performance.now();
+  if (n) {
+    const hit = new Set(); L.rs.forEach(a => { for (let k = 0; k < N; k++) hit.add(a * N + k); }); L.cs.forEach(a => { for (let k = 0; k < N; k++) hit.add(k * N + a); });
+    hit.forEach(k => { const a = (k / N) | 0, b = k % N; fx.push({ r: a, c: b, col: g[a][b], t: now }); g[a][b] = 0; });
+    combo++; const pts = 10 * n * (n + 1) / 2 * combo; score += pts; pops.push({ s: `+${pts}` + (combo > 1 ? ` ×${combo}` : ''), t: now });
+    A.seq([523, 659, 784, 988].slice(0, 1 + n), .06, 'triangle', .08, .12); Kit.haptic('medium');
+  } else { combo = 0; A.tone(260, .06, 'triangle', .08); Kit.haptic('light'); }
+  if (tray.every(q => !q)) deal();
+  hud(); if (!tray.some(q => q && anyFit(q.p))) over(); return true;
+}
+async function over() {
+  state = 'over'; A.seq([392, 330, 262], .14, 'sawtooth', .05, .16); Kit.haptic('error');
+  const r = await Kit.submitBest('blocks', score);
+  setTimeout(() => Kit.panel({ title: 'Места больше нет', stats: [`Очки: ${Kit.fmt(score)}`, `🏆 Рекорд: ${Kit.fmt(r.best)}${r.isNew ? ' — новый!' : ''}`], primary: { label: 'Играть снова', onClick: newGame } }), 900);
+}
+cv.addEventListener('pointerdown', e => {
+  if (state !== 'play' || drag || e.clientY < ty) return;
+  const w = Math.min(W, S * N + 20) / 3, i = Math.floor((e.clientX - (W - w * 3) / 2) / w); if (!tray[i]) return;
+  drag = { i, x: e.clientX, y: e.clientY, id: e.pointerId }; try { cv.setPointerCapture(e.pointerId); } catch (_) {} Kit.haptic('select'); draw();
+});
+cv.addEventListener('pointermove', e => { if (drag && e.pointerId === drag.id) { drag.x = e.clientX; drag.y = e.clientY; draw(); } });
+const end = e => {
+  if (!drag || e.pointerId !== drag.id) return; const d = dropCell(), i = drag.i; drag = null;
+  if (e.type === 'pointerup' && !drop(i, d.r, d.c)) A.tone(180, .06, 'square', .03); draw();
+};
+cv.addEventListener('pointerup', end); cv.addEventListener('pointercancel', end);
+function reset() { g = Array.from({ length: N }, () => Array(N).fill(0)); score = combo = 0; drag = null; fx = []; pops = []; deal(); hud(); draw(); }
+function newGame() { Kit.panel(null); reset(); state = 'play'; }
+function pause() {
+  if (state !== 'play') return; state = 'pause'; drag = null; draw();
+  Kit.panel({ title: 'Пауза', stats: [`Очки: ${Kit.fmt(score)}`], primary: { label: 'Продолжить', onClick: () => { Kit.panel(null); state = 'play'; } }, secondary: { label: 'Начать заново', onClick: newGame } });
+}
+function menu() {
+  state = 'menu'; reset();
+  Kit.panel({ title: 'Блоки', html: '👆 Перетаскивайте фигуры на поле.<br>✨ Заполненный ряд или столбец исчезает.<br>🔥 Очищайте линии каждым ходом — очки умножаются.<br>🚫 Нет места ни для одной фигуры — игра окончена.', primary: { label: 'Начать', onClick: newGame } });
+}
+addEventListener('keydown', e => {
+  if ((e.code === 'Enter' || e.code === 'Space') && Kit.panelOpen()) { e.preventDefault(); Kit.pressPrimary(); }
+  else if (e.code === 'Escape') pause();
+});
+$('bPause').onclick = pause;
+Kit.soundButton($('bSound'));
+document.addEventListener('pointerdown', () => A.unlock());
+Kit.init({ game: 'blocks', header: '#16264d', bg: '#16264d', bottomBar: '#16264d', back: Kit.HOME, onPause: pause, onResize: layout });
+layout(); menu();
+}
+</script>
+</body>
+</html>

@@ -1,0 +1,127 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+<title>Сортировка воды</title>
+<script src="https://telegram.org/js/telegram-web-app.js"></script>
+<script src="../../shared/kit.js"></script>
+<link rel="stylesheet" href="../../shared/game.css">
+<style>
+  :root{--game-bg:#1b2338}
+  #lab{position:absolute;left:0;right:0;display:flex;flex-direction:column;justify-content:space-evenly}
+  .row{display:flex;justify-content:center}
+  .t{position:relative;cursor:pointer;transition:transform .22s ease;transform-origin:50% 0}
+  .t .gl{position:absolute;inset:0;border:3px solid #a9b8dc;border-top:0;border-radius:4px 4px 999px 999px;overflow:hidden;background:#ffffff0f;display:flex;flex-direction:column-reverse}
+  .t .gl::after{content:"";position:absolute;left:14%;top:6%;width:12%;height:70%;border-radius:99px;background:#ffffff40}
+  .t::before{content:"";position:absolute;left:-4px;right:-4px;top:-5px;height:7px;border-radius:5px;background:#a9b8dc;z-index:1}
+  .t i{display:block;width:100%;flex:none;transition:height .25s}
+  .t.up{transform:translateY(-16px)}
+  .t.done::before{background:#ffd23f}.t.done .gl{border-color:#ffd23f}
+  .t.no{animation:sh .25s}
+  @keyframes sh{25%{transform:translateX(-5px)}75%{transform:translateX(5px)}}
+  #tools{position:absolute;left:0;right:0;bottom:calc(14px + var(--safe-bottom));display:flex;justify-content:center;gap:10px;padding:0 10px}
+  #tools button{border:0;border-radius:14px;background:#34436b;color:#fff;font:800 14px/1 inherit;font-family:inherit;padding:14px 14px;cursor:pointer}
+  #tools button:disabled{opacity:.4}
+</style>
+</head>
+<body>
+<div class="hud">
+  <a class="hbtn kit-back" href="../../index.html" aria-label="Все игры">‹</a>
+  <div class="pill">Уровень <span id="hL">1</span></div>
+  <div class="grow"></div>
+  <button class="hbtn" id="bSound" aria-label="Звук">🔊</button>
+  <button class="hbtn" id="bPause" aria-label="Пауза">⏸</button>
+</div>
+<div id="safeProbe" style="position:fixed;bottom:0;width:0;height:var(--safe-bottom);visibility:hidden"></div>
+<div id="lab"></div>
+<div id="tools"><button id="tU">↩ Отменить</button><button id="tR">🔄 Заново</button><button id="tA">➕ Колба</button></div>
+<script>
+{
+const Kit = window.Kit, A = Kit.audio, $ = id => document.getElementById(id);
+const rnd = n => (Math.random() * n) | 0;
+const hudBottom = () => document.querySelector('.hud').getBoundingClientRect().bottom;
+const safeBottom = () => parseFloat(getComputedStyle($('safeProbe')).height) || 0;
+const COL = ['#f04452', '#2f7bff', '#36c25a', '#ffd02e', '#a24dff', '#ff8a1f', '#26d3e0', '#ff78c4', '#9a6239', '#d9e2f2', '#157a5c', '#b8f04a'];
+const CAP = 4; let T = [], init = [], hist = [], els = [], sel = -1, state = 'menu', level = 1, extra = false, busy = false, gen = 0;
+const nColors = l => l < 2 ? 3 : l < 4 ? 4 : l < 8 ? 5 : l < 15 ? 6 : l < 25 ? 7 : l < 40 ? 8 : l < 60 ? 9 : l < 90 ? 10 : l < 130 ? 11 : 12;
+const topRun = t => { let n = 0; while (n < t.length && t[t.length - 1 - n] === t[t.length - 1]) n++; return n; };
+const can = (a, b) => a !== b && a.length && b.length < CAP && (!b.length || b[b.length - 1] === a[a.length - 1]);
+const full = t => t.length === CAP && topRun(t) === CAP;
+const solved = s => s.every(t => !t.length || full(t));
+function solvable(S) {
+  const seen = new Set(), st = [S.map(t => t.slice())]; let n = 0;
+  while (st.length && n++ < 25000) {
+    const s = st.pop(); if (solved(s)) return true; const k = s.map(t => t.join(',')).sort().join('|'); if (seen.has(k)) continue; seen.add(k);
+    for (let i = 0; i < s.length; i++) { if (!s[i].length || full(s[i])) continue; let em = false;
+      for (let j = 0; j < s.length; j++) { if (!can(s[i], s[j])) continue; if (!s[j].length) { if (em || topRun(s[i]) === s[i].length) continue; em = true; }
+        const c = s.map(t => t.slice()); let m = Math.min(topRun(c[i]), CAP - c[j].length); while (m--) c[j].push(c[i].pop()); st.push(c); } }
+  }
+  return false;
+}
+function make(l) {                                    // ҳар бир даража доим бир хил ва ечими бор
+  const n = nColors(l); let seed = l * 7919 + 13;
+  for (;;) {
+    let a = seed++; const rand = () => { a = (a + 0x6D2B79F5) | 0; let t = Math.imul(a ^ a >>> 15, 1 | a); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; };
+    const d = []; for (let i = 0; i < n * CAP; i++) d.push((i / CAP) | 0); for (let i = d.length - 1; i; i--) { const j = Math.floor(rand() * (i + 1)); [d[i], d[j]] = [d[j], d[i]]; }
+    const s = []; for (let i = 0; i < n; i++) s.push(d.slice(i * CAP, i * CAP + CAP)); if (s.some(full)) continue; s.push([], []); if (solvable(s)) return s;
+  }
+}
+function build() {
+  $('lab').innerHTML = ''; const n = T.length, rows = n <= 5 ? 1 : 2, per = Math.ceil(n / rows); els = [];
+  for (let r = 0; r < rows; r++) { const row = document.createElement('div'); row.className = 'row'; $('lab').appendChild(row);
+    for (let i = r * per; i < Math.min(n, (r + 1) * per); i++) { const el = document.createElement('div'); el.className = 't'; el.innerHTML = '<div class="gl"></div>'; el.onpointerdown = e => { e.preventDefault(); tap(i); }; row.appendChild(el); els.push(el); } }
+  layout(); render();
+}
+function layout() {
+  const t = hudBottom() + 20, h = innerHeight - t - 84 - safeBottom(); Object.assign($('lab').style, { top: t + 'px', height: h + 'px' }); if (!els.length) return;
+  const n = T.length, rows = n <= 5 ? 1 : 2, per = Math.ceil(n / rows), w = Math.min(54, (innerWidth - 16) / (per * 1.38), (h / rows - 40) / 3.5);
+  els.forEach(e => Object.assign(e.style, { width: w + 'px', height: w * 3.5 + 'px', margin: `0 ${w * .19}px` }));
+}
+function render() {
+  T.forEach((t, i) => { const gl = els[i].querySelector('.gl'); while (gl.children.length < t.length) { const s = document.createElement('i'); s.style.height = 0; gl.appendChild(s); s.getBoundingClientRect(); }
+    [...gl.children].forEach((s, k) => { if (k < t.length) { s.style.background = COL[t[k]]; s.style.height = '23%'; } else s.remove(); }); els[i].classList.toggle('done', full(t)); els[i].classList.toggle('up', i === sel); });
+  $('tU').disabled = !hist.length; $('tA').disabled = extra; $('hL').textContent = level;
+}
+async function tap(i) {
+  if (state !== 'play' || busy) return;
+  if (sel < 0) { if (T[i].length && !full(T[i])) { sel = i; A.tone(520, .05, 'sine', .07); Kit.haptic('select'); render(); } return; }
+  if (sel === i) { sel = -1; render(); return; }
+  if (!can(T[sel], T[i])) { const e = els[i]; e.classList.add('no'); setTimeout(() => e.classList.remove('no'), 260); A.tone(180, .07, 'square', .03); sel = T[i].length && !full(T[i]) ? i : -1; render(); return; }
+  const a = sel, my = gen, ra = els[a].getBoundingClientRect(), rb = els[i].getBoundingClientRect(); busy = true; hist.push(T.map(t => t.slice()));
+  const right = rb.left >= ra.left, w = els[a].offsetWidth;
+  els[a].style.zIndex = 5; els[a].style.transform = `translate(${rb.left - ra.left + (right ? -w * .5 : w * .5)}px,${rb.top - ra.top - 16 - w * .75}px) rotate(${right ? 58 : -58}deg)`;
+  await new Promise(r => setTimeout(r, 220)); if (my !== gen) return;
+  let m = Math.min(topRun(T[a]), CAP - T[i].length); while (m--) T[i].push(T[a].pop()); render(); A.tone(300, .22, 'sine', .08, 640); Kit.haptic('light');
+  await new Promise(r => setTimeout(r, 230)); if (my !== gen) return;
+  els[a].style.transform = ''; els[a].style.zIndex = ''; sel = -1; busy = false; render(); if (full(T[i])) { A.seq([784, 1047], .07, 'triangle', .08, .12); Kit.haptic('medium'); }
+  if (solved(T)) won(); else if (!T.some((t, p) => !full(t) && T.some((u, q) => p !== q && can(t, u) && (u.length || topRun(t) < t.length)))) stuck();
+}
+function won() {
+  state = 'over'; Kit.submitBest('water', level); Kit.store.set('water_level', level + 1); A.seq([523, 659, 784, 1047], .08, 'square', .05, .1); Kit.haptic('success');
+  setTimeout(() => Kit.panel({ title: `Уровень ${level} пройден!`, stats: [`Переливаний: ${hist.length}`], primary: { label: 'Следующий уровень', onClick: () => { level++; load(); } } }), 600);
+}
+function stuck() { Kit.haptic('warning'); setTimeout(() => { if (state === 'play') { state = 'pause'; Kit.panel({ title: 'Ходов нет', text: extra ? 'Отмените ход или начните уровень заново.' : 'Отмените ход, добавьте колбу или начните заново.', primary: { label: 'Отменить ход', onClick: () => { Kit.panel(null); state = 'play'; undo(); } }, secondary: { label: 'Заново', onClick: restart } }); } }, 400); }
+function undo() { if (busy || state !== 'play' || !hist.length) return; const h = hist.pop(); while (h.length < T.length) h.push([]); T = h; sel = -1; Kit.haptic('light'); render(); }
+function restart() { Kit.panel(null); gen++; busy = false; sel = -1; hist = []; extra = false; T = init.map(t => t.slice()); state = 'play'; build(); }
+function load() { init = make(level); restart(); }
+$('tU').onclick = undo; $('tR').onclick = () => { if (state === 'play') restart(); }; $('tA').onclick = () => { if (state !== 'play' || busy || extra) return; extra = true; sel = -1; T.push([]); build(); };
+function pause() { if (state !== 'play') return; state = 'pause'; Kit.panel({ title: 'Пауза', stats: [`Уровень: ${level}`], primary: { label: 'Продолжить', onClick: () => { Kit.panel(null); state = 'play'; } }, secondary: { label: 'Заново', onClick: restart } }); }
+async function menu() {
+  init = make(1); T = init.map(t => t.slice()); build();
+  const show = () => Kit.panel({ title: 'Сортировка воды', html: '🧪 Коснитесь колбы, затем той, куда нужно перелить.<br>🎨 Переливать можно на такой же цвет или в пустую колбу.<br>✅ Соберите в каждой колбе один цвет.', primary: { label: level > 1 ? `Продолжить: уровень ${level}` : 'Начать', onClick: load } });
+  show(); const n = parseInt(await Kit.store.get('water_level'), 10); if (n > 1 && state === 'menu') { level = n; $('hL').textContent = n; show(); }
+}
+addEventListener('keydown', e => {
+  if ((e.code === 'Enter' || e.code === 'Space') && Kit.panelOpen()) { e.preventDefault(); Kit.pressPrimary(); }
+  else if (e.code === 'Escape') pause();
+});
+$('bPause').onclick = pause;
+Kit.soundButton($('bSound'));
+document.addEventListener('pointerdown', () => A.unlock());
+Kit.init({ game: 'water', header: '#1b2338', bg: '#1b2338', bottomBar: '#1b2338', back: Kit.HOME, onPause: pause, onResize: layout });
+layout(); menu();
+}
+</script>
+</body>
+</html>

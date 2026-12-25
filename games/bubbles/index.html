@@ -1,0 +1,146 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+<title>Пузыри</title>
+<script src="https://telegram.org/js/telegram-web-app.js"></script>
+<script src="../../shared/kit.js"></script>
+<link rel="stylesheet" href="../../shared/game.css">
+<style>
+  :root{--game-bg:#0b2f5c}
+  canvas{position:absolute;inset:0;width:100%;height:100%;touch-action:none}
+</style>
+</head>
+<body>
+<div class="hud">
+  <a class="hbtn kit-back" href="../../index.html" aria-label="Все игры">‹</a>
+  <div class="pill">Ур. <span id="hL">1</span></div>
+  <div class="pill">⭐ <span id="hS">0</span></div>
+  <div class="grow"></div>
+  <button class="hbtn" id="bSound" aria-label="Звук">🔊</button>
+  <button class="hbtn" id="bPause" aria-label="Пауза">⏸</button>
+</div>
+<div id="safeProbe" style="position:fixed;bottom:0;width:0;height:var(--safe-bottom);visibility:hidden"></div>
+<canvas id="cv"></canvas>
+<script>
+{
+const Kit = window.Kit, A = Kit.audio, $ = id => document.getElementById(id);
+const rnd = n => (Math.random() * n) | 0;
+const hudBottom = () => document.querySelector('.hud').getBoundingClientRect().bottom;
+const safeBottom = () => parseFloat(getComputedStyle($('safeProbe')).height) || 0;
+const C = 10, cv = $('cv'), x = cv.getContext('2d'), MISS = 5;
+const COL = [['#ff5a5f', '#a81f2b'], ['#3fb0ff', '#125a9c'], ['#4fd364', '#1a7d30'], ['#ffd13b', '#a97600'], ['#c07bff', '#6423a8'], ['#ff9a3c', '#a84f00']];
+let g = [], odd = 0, W, H, D, R, rh, x0, y0, sx, sy, maxRows, state = 'menu', level = 1, score = 0, misses = 0, cur = 0, next = 0, shot = null, aim = null, fall = [], pops = [], slide = 0;
+
+function layout() {
+  D = Math.min(3, devicePixelRatio || 1); W = innerWidth; H = innerHeight; cv.width = W * D; cv.height = H * D;
+  const t = hudBottom() + 4, h = H - t - safeBottom(); R = Math.min((W - 8) / (C * 2 + 1), h / 32, 26); rh = R * 1.732;
+  x0 = (W - R * (C * 2 + 1)) / 2; y0 = t; sx = W / 2; sy = H - safeBottom() - R * 2.6; maxRows = Math.max(9, Math.floor((sy - R * 3 - y0) / rh));
+}
+const off = r => (r + odd) & 1;
+const px = (r, c) => x0 + R + c * 2 * R + (off(r) ? R : 0), py = r => y0 + R + r * rh;
+const at = (r, c) => r >= 0 && r < g.length && c >= 0 && c < C ? g[r][c] : -1;
+const nb = (r, c) => { const o = off(r) ? 1 : -1; return [[r, c - 1], [r, c + 1], [r - 1, c], [r - 1, c + o], [r + 1, c], [r + 1, c + o]].filter(p => p[0] >= 0 && p[1] >= 0 && p[1] < C); };
+const colors = () => Math.min(6, 3 + level);
+function present() { const s = new Set(); g.forEach(r => r.forEach(v => { if (v >= 0) s.add(v); })); return [...s]; }
+const pick = () => { const p = present(); return p.length ? p[rnd(p.length)] : rnd(colors()); };
+function newRow(prev) { const r = []; for (let c = 0; c < C; c++) r.push(c && Math.random() < .45 ? r[c - 1] : prev && prev[c] >= 0 && Math.random() < .3 ? prev[c] : rnd(colors())); return r; }
+function fill() { g = []; odd = 0; for (let i = 0; i < Math.min(9, 5 + level); i++) g.push(newRow(g[i - 1])); misses = 0; cur = pick(); next = pick(); shot = null; }
+function trim() { while (g.length && g[g.length - 1].every(v => v < 0)) g.pop(); }
+
+function ball(cx, cy, r, i, a) {
+  x.globalAlpha = a === undefined ? 1 : a; const G = x.createRadialGradient(cx - r * .35, cy - r * .4, r * .1, cx, cy, r);
+  G.addColorStop(0, '#fff'); G.addColorStop(.28, COL[i][0]); G.addColorStop(1, COL[i][1]); x.fillStyle = G; x.beginPath(); x.arc(cx, cy, r * .96, 0, 7); x.fill(); x.globalAlpha = 1;
+}
+function trace(ang) {                                 // мўлжал чизиғи
+  let X = sx, Y = sy, dx = Math.cos(ang), dy = Math.sin(ang), pts = [], st = R * .3;
+  for (let i = 0; i < 700; i++) { X += dx * st; Y += dy * st; if (X < x0 + R) { X = 2 * (x0 + R) - X; dx = -dx; } const m = x0 + R * (C * 2); if (X > m) { X = 2 * m - X; dx = -dx; } if (hit(X, Y)) break; if (i % 6 === 5) pts.push([X, Y]); }
+  return { pts, X, Y };
+}
+function hit(X, Y) {
+  if (Y <= y0 + R) return true; const r0 = Math.round((Y - y0 - R) / rh);
+  for (let r = r0 - 1; r <= r0 + 1; r++) for (let c = 0; c < C; c++) if (at(r, c) >= 0 && Math.hypot(px(r, c) - X, py(r) - Y) < R * 1.72) return true; return false;
+}
+function snap(X, Y) {
+  const r0 = Math.round((Y - y0 - R) / rh); let best = null, bd = 1e9;
+  for (let r = Math.max(0, r0 - 2); r <= r0 + 2; r++) for (let c = 0; c < C; c++) {
+    if (at(r, c) >= 0 || (r > 0 && !nb(r, c).some(p => at(p[0], p[1]) >= 0))) continue;
+    const d = Math.hypot(px(r, c) - X, py(r) - Y); if (d < bd) { bd = d; best = [r, c]; }
+  }
+  return best || [0, Math.max(0, Math.min(C - 1, Math.round((X - x0 - R) / (2 * R))))];
+}
+function flood(r, c, ok) { const seen = new Set([r * C + c]), q = [[r, c]], out = []; while (q.length) { const p = q.pop(); out.push(p); nb(p[0], p[1]).forEach(n => { const k = n[0] * C + n[1]; if (!seen.has(k) && at(n[0], n[1]) >= 0 && ok(at(n[0], n[1]))) { seen.add(k); q.push(n); } }); } return out; }
+function land(X, Y, i) {
+  const [r, c] = snap(X, Y); while (g.length <= r) g.push(Array(C).fill(-1)); g[r][c] = i;
+  const grp = flood(r, c, v => v === i);
+  if (grp.length >= 3) {
+    grp.forEach(p => { g[p[0]][p[1]] = -1; pops.push({ x: px(p[0], p[1]), y: py(p[0]), i, t: 0 }); });
+    const hold = new Set(); for (let k = 0; k < C; k++) if (at(0, k) >= 0 && !hold.has(k)) flood(0, k, () => true).forEach(p => hold.add(p[0] * C + p[1]));
+    let dropped = 0; g.forEach((row, a) => row.forEach((v, b) => { if (v >= 0 && !hold.has(a * C + b)) { dropped++; fall.push({ x: px(a, b), y: py(a), i: v, vx: (Math.random() - .5) * 120, vy: -60 - Math.random() * 90 }); g[a][b] = -1; } }));
+    score += grp.length * 10 + dropped * 20 + Math.max(0, grp.length - 3) * 10;
+    A.seq([600, 750, 900, 1100].slice(0, Math.min(4, grp.length - 1)), .045, 'triangle', .08, .09); Kit.haptic(dropped ? 'medium' : 'light');
+  } else {
+    A.tone(240, .06, 'triangle', .07); Kit.haptic('light');
+    if (++misses >= MISS) { misses = 0; g.unshift(newRow(g[0])); odd ^= 1; slide = rh; A.tone(140, .2, 'sawtooth', .05); Kit.haptic('warning'); }
+  }
+  trim(); hud(); const pr = present();
+  if (!pr.length) return cleared();
+  if (g.length > maxRows) return over();
+  if (!pr.includes(cur)) cur = pick(); if (!pr.includes(next)) next = pick();
+}
+function cleared() {
+  state = 'over'; const b = 500 + level * 100; score += b; hud(); Kit.submitBest('bubbles', score);
+  A.seq([523, 659, 784, 1047], .08, 'square', .05, .1); Kit.haptic('success');
+  setTimeout(() => Kit.panel({ title: `Уровень ${level} пройден!`, stats: [`Бонус: +${b}`, `Очки: ${Kit.fmt(score)}`], primary: { label: 'Следующий уровень', onClick: () => { Kit.panel(null); level++; fill(); hud(); state = 'play'; } } }), 700);
+}
+async function over() {
+  state = 'over'; A.seq([392, 330, 262], .14, 'sawtooth', .05, .16); Kit.haptic('error'); const r = await Kit.submitBest('bubbles', score);
+  setTimeout(() => Kit.panel({ title: 'Пузыри внизу!', stats: [`Очки: ${Kit.fmt(score)}`, `Уровень: ${level}`, `🏆 Рекорд: ${Kit.fmt(r.best)}${r.isNew ? ' — новый!' : ''}`], primary: { label: 'Играть снова', onClick: newGame } }), 700);
+}
+function hud() { $('hL').textContent = level; $('hS').textContent = Kit.fmt(score); }
+function shoot(ang) { if (shot || state !== 'play') return; shot = { x: sx, y: sy, dx: Math.cos(ang), dy: Math.sin(ang), i: cur }; cur = next; next = pick(); A.tone(380, .07, 'sine', .08, 620); Kit.haptic('light'); }
+function step(dt) {
+  slide = Math.max(0, slide - dt * rh * 6);
+  if (shot) {
+    let d = dt * R * 75, m = x0 + R * C * 2;
+    while (d > 0 && shot) { const s = Math.min(d, R * .3); d -= s; shot.x += shot.dx * s; shot.y += shot.dy * s; if (shot.x < x0 + R) { shot.x = 2 * (x0 + R) - shot.x; shot.dx *= -1; } if (shot.x > m) { shot.x = 2 * m - shot.x; shot.dx *= -1; } if (hit(shot.x, shot.y)) { const q = shot; shot = null; land(q.x, q.y, q.i); } }
+  }
+  fall.forEach(f => { f.vy += 1500 * dt; f.x += f.vx * dt; f.y += f.vy * dt; }); fall = fall.filter(f => f.y < H + 40); pops.forEach(p => p.t += dt); pops = pops.filter(p => p.t < .22);
+}
+function draw() {
+  x.setTransform(D, 0, 0, D, 0, 0); x.clearRect(0, 0, W, H); const fw = R * (C * 2 + 1);
+  x.fillStyle = '#ffffff0d'; x.fillRect(x0, y0, fw, H - y0);
+  const ly = y0 + maxRows * rh + R * .6; x.strokeStyle = '#ff7b7baa'; x.lineWidth = 2; x.setLineDash([6, 6]); x.beginPath(); x.moveTo(x0, ly); x.lineTo(x0 + fw, ly); x.stroke(); x.setLineDash([]);
+  x.save(); x.beginPath(); x.rect(0, y0, W, H); x.clip(); g.forEach((row, r) => row.forEach((v, c) => { if (v >= 0) ball(px(r, c), py(r) - slide, R, v); })); x.restore();
+  pops.forEach(p => ball(p.x, p.y, R * (1 + p.t * 2.5), p.i, 1 - p.t / .22)); fall.forEach(f => ball(f.x, f.y, R, f.i));
+  if (aim !== null && !shot && state === 'play') { const t = trace(aim); x.fillStyle = '#fffc'; t.pts.forEach(p => { x.beginPath(); x.arc(p[0], p[1], 2.4, 0, 7); x.fill(); }); const s = snap(t.X, t.Y); x.strokeStyle = '#fff8'; x.lineWidth = 2; x.beginPath(); x.arc(px(s[0], s[1]), py(s[0]), R * .85, 0, 7); x.stroke(); }
+  x.fillStyle = '#081f3f'; x.beginPath(); x.arc(sx, sy, R * 1.6, 0, 7); x.fill(); ball(sx, sy, R, cur);
+  x.beginPath(); x.fillStyle = '#081f3f'; x.arc(sx - R * 4.4, sy + R * .5, R * 1.1, 0, 7); x.fill(); ball(sx - R * 4.4, sy + R * .5, R * .72, next);
+  x.fillStyle = '#bcd6ff'; x.font = `700 ${Math.max(10, R * .62)}px system-ui,sans-serif`; x.textAlign = 'center'; x.fillText('сменить', sx - R * 4.4, sy + R * 2.3);
+  for (let i = 0; i < MISS; i++) { x.fillStyle = i < MISS - misses ? '#ffd13b' : '#ffffff2a'; x.beginPath(); x.arc(sx + R * (3.2 + i * .95), sy + R * .5, R * .3, 0, 7); x.fill(); } x.fillStyle = '#bcd6ff'; x.fillText('промахи', sx + R * 5.1, sy + R * 2.3);
+  if (state !== 'play') { x.fillStyle = 'transparent'; }
+}
+let last = 0; function frame(n) { requestAnimationFrame(frame); const dt = Math.min(.05, (n - last) / 1000 || 0); last = n; if (state === 'play' || state === 'over') step(dt); draw(); }
+function setAim(e) { const a = Math.atan2(e.clientY - sy, e.clientX - sx); aim = e.clientY > sy - R * 1.2 ? null : Math.max(-Math.PI + .14, Math.min(-.14, a)); }
+let pid = null;
+cv.addEventListener('pointerdown', e => { if (state !== 'play' || pid !== null) return; if (Math.hypot(e.clientX - sx + R * 4.4, e.clientY - sy - R * .8) < R * 2.2 || Math.hypot(e.clientX - sx, e.clientY - sy) < R * 1.6) { if (!shot) { [cur, next] = [next, cur]; Kit.haptic('select'); } return; } pid = e.pointerId; setAim(e); });
+cv.addEventListener('pointermove', e => { if (e.pointerId === pid) setAim(e); });
+const end = e => { if (e.pointerId !== pid) return; pid = null; if (e.type === 'pointerup' && aim !== null) shoot(aim); aim = null; };
+addEventListener('pointerup', end); addEventListener('pointercancel', end);
+function newGame() { Kit.panel(null); level = 1; score = 0; fall = []; pops = []; fill(); hud(); state = 'play'; }
+function pause() { if (state !== 'play') return; state = 'pause'; aim = null; Kit.panel({ title: 'Пауза', stats: [`Очки: ${Kit.fmt(score)}`], primary: { label: 'Продолжить', onClick: () => { Kit.panel(null); state = 'play'; } }, secondary: { label: 'Начать заново', onClick: newGame } }); }
+function menu() { state = 'menu'; fill(); hud(); requestAnimationFrame(frame); Kit.panel({ title: 'Пузыри', html: '🎯 Ведите пальцем, чтобы прицелиться, и отпустите для выстрела.<br>🫧 Три и больше одинаковых пузыря лопаются.<br>🟡 Пять промахов — и сверху появится новый ряд.<br>🚫 Не дайте пузырям дойти до красной линии.', primary: { label: 'Начать', onClick: newGame } }); }
+addEventListener('keydown', e => {
+  if ((e.code === 'Enter' || e.code === 'Space') && Kit.panelOpen()) { e.preventDefault(); Kit.pressPrimary(); }
+  else if (e.code === 'Escape') pause();
+});
+$('bPause').onclick = pause;
+Kit.soundButton($('bSound'));
+document.addEventListener('pointerdown', () => A.unlock());
+Kit.init({ game: 'bubbles', header: '#0b2f5c', bg: '#0b2f5c', bottomBar: '#0b2f5c', back: Kit.HOME, onPause: pause, onResize: layout });
+layout(); menu();
+}
+</script>
+</body>
+</html>

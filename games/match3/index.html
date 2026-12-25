@@ -1,0 +1,179 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+<title>Три в ряд</title>
+<script src="https://telegram.org/js/telegram-web-app.js"></script>
+<script src="../../shared/kit.js"></script>
+<link rel="stylesheet" href="../../shared/game.css">
+<style>
+  :root{--game-bg:#3a1a4a}
+  #bar{position:absolute;left:14px;right:14px;height:10px;border-radius:99px;background:rgba(0,0,0,.35);overflow:hidden}
+  #barFill{height:100%;width:0;background:linear-gradient(90deg,#ffb03f,#ffe26b);border-radius:99px;transition:width .3s}
+  #board{position:absolute;left:50%;transform:translateX(-50%);background:#29103690;border-radius:14px;box-shadow:0 0 0 6px #29103690;overflow:hidden;touch-action:none;
+    background-image:conic-gradient(#ffffff10 25%,transparent 0 50%,#ffffff10 0 75%,transparent 0)}
+  .g{position:absolute;left:0;top:0;transition:transform .2s ease-in;will-change:transform}
+  .g svg{display:block;width:100%;height:100%;transition:transform .18s,opacity .18s;padding:7%}
+  .g.sel svg{transform:scale(1.14)}
+  .g.pop svg{transform:scale(0);opacity:0}
+  .g.sp svg{filter:drop-shadow(0 0 5px #fff) drop-shadow(0 0 3px #fff)}
+  .g.sp::after{content:"✦";position:absolute;inset:0;display:grid;place-items:center;color:#fff;font-size:1.2em;text-shadow:0 0 4px #000}
+  #msg{position:absolute;left:0;right:0;text-align:center;font-weight:900;font-size:30px;color:#ffe26b;text-shadow:0 3px 0 #7a3c00;pointer-events:none;opacity:0;transition:opacity .2s;z-index:5}
+</style>
+</head>
+<body>
+<div class="hud">
+  <a class="hbtn kit-back" href="../../index.html" aria-label="Все игры">‹</a>
+  <div class="pill">Ур. <span id="hL">1</span></div>
+  <div class="pill" id="pM">👣 <span id="hM">0</span></div>
+  <div class="pill">⭐ <span id="hS">0</span></div>
+  <div class="grow"></div>
+  <button class="hbtn" id="bSound" aria-label="Звук">🔊</button>
+  <button class="hbtn" id="bPause" aria-label="Пауза">⏸</button>
+</div>
+<div id="safeProbe" style="position:fixed;bottom:0;width:0;height:var(--safe-bottom);visibility:hidden"></div>
+<div id="bar"><div id="barFill"></div></div><div id="board"></div><div id="msg"></div>
+<script>
+{
+const Kit = window.Kit, A = Kit.audio, $ = id => document.getElementById(id);
+const rnd = n => (Math.random() * n) | 0;
+const hudBottom = () => document.querySelector('.hud').getBoundingClientRect().bottom;
+const safeBottom = () => parseFloat(getComputedStyle($('safeProbe')).height) || 0;
+const C = 7, R = 8, N = 6, MOVES = 22;
+const ART = [
+  '<circle cx="50" cy="50" r="42" fill="#ff5a5f" stroke="#a81f2b" stroke-width="6"/><circle cx="37" cy="35" r="9" fill="#fff8"/>',
+  '<path d="M50 5 93 50 50 95 7 50Z" fill="#3fa9ff" stroke="#14549c" stroke-width="6" stroke-linejoin="round"/><path d="M50 18 28 42" stroke="#fff8" stroke-width="7" stroke-linecap="round"/>',
+  '<rect x="11" y="11" width="78" height="78" rx="16" fill="#46c95a" stroke="#1b7a30" stroke-width="6"/><path d="M26 28h20" stroke="#fff8" stroke-width="8" stroke-linecap="round"/>',
+  '<path d="M50 9 94 86H6Z" fill="#ffc62e" stroke="#a66f00" stroke-width="6" stroke-linejoin="round"/><path d="M47 28 34 51" stroke="#fff9" stroke-width="7" stroke-linecap="round"/>',
+  '<path d="M27 9h46l22 41-22 41H27L5 50Z" fill="#b169ff" stroke="#5f1fa3" stroke-width="6" stroke-linejoin="round"/><path d="M32 23 20 45" stroke="#fff8" stroke-width="7" stroke-linecap="round"/>',
+  '<path d="M50 5 62 36 95 38 69 59 78 92 50 73 22 92 31 59 5 38 38 36Z" fill="#fff" stroke="#8a93b5" stroke-width="6" stroke-linejoin="round"/>'
+];
+let g = [], S = 40, state = 'menu', busy = false, level = 1, moves = 0, score = 0, total = 0, sel = null, drag = null, gen = 0;
+const target = lv => 1300 + (lv - 1) * 250;
+const wait = ms => new Promise(r => setTimeout(r, ms));
+const place = (o, r, c) => { o.el.style.transform = `translate(${c * S}px,${r * S}px)`; };
+function mk(t, r, c) {
+  const el = document.createElement('div'); el.className = 'g'; el.style.width = el.style.height = S + 'px'; el.style.fontSize = S / 2 + 'px';
+  el.innerHTML = `<svg viewBox="0 0 100 100">${ART[t]}</svg>`; $('board').appendChild(el);
+  const o = { t, sp: false, el }; place(o, r, c); return o;
+}
+function layout() {
+  const t = hudBottom(), h = innerHeight - t - 34 - safeBottom(); S = Math.floor(Math.min((innerWidth - 24) / C, h / R, 64));
+  $('bar').style.top = t + 4 + 'px';
+  const y = t + 28 + Math.max(0, (h - S * R) / 2 - 10);
+  Object.assign($('board').style, { top: y + 'px', width: S * C + 'px', height: S * R + 'px', backgroundSize: S * 2 + 'px ' + S * 2 + 'px' });
+  $('msg').style.top = y + S * R / 2 - 22 + 'px';
+  g.forEach((row, r) => row.forEach((o, c) => { if (o) { o.el.style.width = o.el.style.height = S + 'px'; o.el.style.fontSize = S / 2 + 'px'; place(o, r, c); } }));
+}
+function runs(T) {                                    // T[r][c] — ранг рақами
+  const out = [];
+  for (let r = 0; r < R; r++) for (let c = 0; c < C;) { let e = c + 1; while (e < C && T[r][e] === T[r][c]) e++; if (e - c > 2) out.push(Array.from({ length: e - c }, (_, k) => [r, c + k])); c = e; }
+  for (let c = 0; c < C; c++) for (let r = 0; r < R;) { let e = r + 1; while (e < R && T[e][c] === T[r][c]) e++; if (e - r > 2) out.push(Array.from({ length: e - r }, (_, k) => [r + k, c])); r = e; }
+  return out;
+}
+const types = () => g.map(row => row.map(o => o.t));
+function findMove() {
+  const T = types(), sw = (a, b, c, d) => { const x = T[a][b]; T[a][b] = T[c][d]; T[c][d] = x; };
+  for (let r = 0; r < R; r++) for (let c = 0; c < C; c++) for (const [dr, dc] of [[0, 1], [1, 0]]) {
+    const a = r + dr, b = c + dc; if (a >= R || b >= C) continue;
+    sw(r, c, a, b); const ok = runs(T).length; sw(r, c, a, b); if (ok) return [r, c, a, b];
+  }
+  return null;
+}
+function fill() {
+  $('board').innerHTML = '';
+  let T; do {
+    T = [];
+    for (let r = 0; r < R; r++) { T.push([]); for (let c = 0; c < C; c++) { let t; do t = rnd(N); while ((c > 1 && T[r][c - 1] === t && T[r][c - 2] === t) || (r > 1 && T[r - 1][c] === t && T[r - 2][c] === t)); T[r].push(t); } }
+    g = T.map(row => row.map(t => ({ t })));
+  } while (!findMove());
+  g = T.map((row, r) => row.map((t, c) => mk(t, r, c)));
+}
+function say(t) { const m = $('msg'); m.textContent = t; m.style.opacity = 1; clearTimeout(say.t); say.t = setTimeout(() => m.style.opacity = 0, 750); }
+function hud() {
+  $('hL').textContent = level; $('hM').textContent = moves; $('hS').textContent = `${Kit.fmt(score)}/${Kit.fmt(target(level))}`;
+  $('barFill').style.width = Math.min(100, 100 * score / target(level)) + '%'; $('pM').classList.toggle('warn', moves <= 3 && state === 'play');
+}
+async function resolve(hot, my) {
+  for (let chain = 1; ; chain++) {
+    const rs = runs(types()); if (!rs.length) break;
+    const kill = new Set(), born = [], key = (r, c) => r * C + c, q = [];
+    const add = (r, c) => { const k = key(r, c); if (!kill.has(k)) { kill.add(k); if (g[r][c].sp) q.push([r, c]); } };
+    rs.forEach(run => { run.forEach(p => add(p[0], p[1])); if (run.length > 3) born.push(run.find(p => hot.some(h => h[0] === p[0] && h[1] === p[1])) || run[run.length >> 1]); });
+    let blast = false;
+    while (q.length) { const [r, c] = q.pop(); blast = true; for (let i = 0; i < C; i++) add(r, i); for (let i = 0; i < R; i++) add(i, c); }
+    score += kill.size * 10 * chain; hud();
+    A.tone(440 + chain * 110, .1, 'triangle', .07, 660 + chain * 140); if (blast) A.tone(150, .3, 'sawtooth', .06, 60);
+    Kit.haptic(blast || chain > 1 ? 'medium' : 'light'); if (chain > 1) say('Комбо ×' + chain); else if (blast) say('Бум!');
+    born.forEach(([r, c]) => { const o = g[r][c]; if (!o.sp) { kill.delete(key(r, c)); o.sp = true; o.el.classList.add('sp'); } });
+    kill.forEach(k => g[(k / C) | 0][k % C].el.classList.add('pop'));
+    await wait(190); if (my !== gen) return;
+    for (let c = 0; c < C; c++) {
+      let w = R - 1;
+      for (let r = R - 1; r >= 0; r--) { const o = g[r][c]; if (kill.has(key(r, c))) o.el.remove(); else { g[w][c] = o; if (w !== r) place(o, w, c); w--; } }
+      for (let r = w; r >= 0; r--) { const o = mk(rnd(N), r - w - 1, c); g[r][c] = o; o.el.getBoundingClientRect(); place(o, r, c); }
+    }
+    hot = []; await wait(230); if (my !== gen) return;
+  }
+  if (!findMove()) { say('Перемешиваем!'); await wait(700); if (my !== gen) return; fill(); }
+}
+async function trySwap(r, c, a, b) {
+  if (busy || state !== 'play' || a < 0 || b < 0 || a >= R || b >= C) return;
+  busy = true; select(null); const my = gen;
+  const sw = () => { const x = g[r][c]; g[r][c] = g[a][b]; g[a][b] = x; place(g[r][c], r, c); place(g[a][b], a, b); };
+  sw(); A.tone(500, .04, 'triangle', .05); Kit.haptic('select'); await wait(200); if (my !== gen) return;
+  if (!runs(types()).length) { sw(); A.tone(180, .08, 'square', .03); await wait(200); if (my === gen) busy = false; return; }
+  moves--; hud(); await resolve([[r, c], [a, b]], my); if (my !== gen) return;
+  busy = false;
+  if (score >= target(level)) won(); else if (moves <= 0) lost(); else if (state === 'play') resetHint();
+}
+function won() {
+  state = 'over'; const bonus = moves * 50; score += bonus; total += score;
+  A.seq([523, 659, 784, 1047], .08, 'square', .05, .1); Kit.haptic('success'); Kit.submitBest('match3', total);
+  Kit.panel({ title: `Уровень ${level} пройден!`, stats: [`Бонус за ходы: +${bonus}`, `Всего очков: ${Kit.fmt(total)}`], primary: { label: 'Следующий уровень', onClick: () => { level++; begin(); } } });
+}
+async function lost() {
+  state = 'over'; total += score; A.seq([392, 330, 262], .14, 'sawtooth', .05, .16); Kit.haptic('error');
+  const r = await Kit.submitBest('match3', total);
+  Kit.panel({ title: 'Ходы закончились', stats: [`Очки: ${Kit.fmt(total)}`, `Уровень: ${level}`, `🏆 Рекорд: ${Kit.fmt(r.best)}${r.isNew ? ' — новый!' : ''}`], primary: { label: 'Играть снова', onClick: newGame } });
+}
+function begin() { Kit.panel(null); gen++; busy = false; sel = drag = null; score = 0; moves = MOVES; state = 'play'; fill(); layout(); hud(); resetHint(); }
+function newGame() { level = 1; total = 0; begin(); }
+let hintT = 0;                                       // 8 сония ўйланиб қолса, юришни кўрсатади
+function resetHint() { clearTimeout(hintT); hintT = setTimeout(() => { if (state !== 'play' || busy) return; const m = findMove(); if (m) [g[m[0]][m[1]], g[m[2]][m[3]]].forEach(o => { o.el.classList.add('sel'); setTimeout(() => o.el.classList.remove('sel'), 600); }); resetHint(); }, 8000); }
+function select(p) { if (sel && g[sel[0]][sel[1]]) g[sel[0]][sel[1]].el.classList.remove('sel'); sel = p; if (p) g[p[0]][p[1]].el.classList.add('sel'); }
+$('board').addEventListener('pointerdown', e => {
+  if (busy || state !== 'play') return;
+  const q = $('board').getBoundingClientRect(), c = Math.floor((e.clientX - q.left) / S), r = Math.floor((e.clientY - q.top) / S);
+  if (r < 0 || c < 0 || r >= R || c >= C) return; resetHint();
+  if (sel && Math.abs(sel[0] - r) + Math.abs(sel[1] - c) === 1) { const s = sel; trySwap(s[0], s[1], r, c); return; }
+  select([r, c]); drag = { r, c, x: e.clientX, y: e.clientY, id: e.pointerId };
+});
+addEventListener('pointermove', e => {
+  if (!drag || e.pointerId !== drag.id) return; const dx = e.clientX - drag.x, dy = e.clientY - drag.y;
+  if (Math.max(Math.abs(dx), Math.abs(dy)) < S * .4) return;
+  const d = drag; drag = null; Math.abs(dx) > Math.abs(dy) ? trySwap(d.r, d.c, d.r, d.c + Math.sign(dx)) : trySwap(d.r, d.c, d.r + Math.sign(dy), d.c);
+});
+addEventListener('pointerup', () => drag = null); addEventListener('pointercancel', () => drag = null);
+function pause() {
+  if (state !== 'play' || busy) return; state = 'pause';
+  Kit.panel({ title: 'Пауза', stats: [`Очки: ${Kit.fmt(total + score)}`], primary: { label: 'Продолжить', onClick: () => { Kit.panel(null); state = 'play'; resetHint(); } }, secondary: { label: 'Начать заново', onClick: newGame } });
+}
+function menu() {
+  state = 'menu'; moves = MOVES; fill(); hud();
+  Kit.panel({ title: 'Три в ряд', html: '👆 Меняйте соседние фигуры местами, чтобы собрать три одинаковые.<br>✦ Четыре в ряд дают звезду: она взрывает целый ряд и столбец.<br>👣 Наберите нужные очки, пока не кончились ходы.', primary: { label: 'Начать', onClick: newGame } });
+}
+addEventListener('keydown', e => {
+  if ((e.code === 'Enter' || e.code === 'Space') && Kit.panelOpen()) { e.preventDefault(); Kit.pressPrimary(); }
+  else if (e.code === 'Escape') pause();
+});
+$('bPause').onclick = pause;
+Kit.soundButton($('bSound'));
+document.addEventListener('pointerdown', () => A.unlock());
+Kit.init({ game: 'match3', header: '#3a1a4a', bg: '#3a1a4a', bottomBar: '#3a1a4a', back: Kit.HOME, onPause: pause, onResize: layout });
+layout(); menu();
+}
+</script>
+</body>
+</html>

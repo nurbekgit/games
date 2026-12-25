@@ -46,5 +46,69 @@
     "desc": "Находите пары карт, пока не вышло время",
     "path": "games/memory/index.html",
     "cover": "games/memory/cover.svg"
+  },
+  {
+    "id": "match3",
+    "emoji": "💎",
+    "title": "Три в ряд",
+    "desc": "Собирайте три одинаковые фигуры и взрывайте целые ряды",
+    "path": "games/match3/index.html",
+    "cover": "games/match3/cover.svg"
+  },
+  {
+    "id": "blocks",
+    "emoji": "🧩",
+    "title": "Блоки",
+    "desc": "Укладывайте фигуры на поле и очищайте линии",
+    "path": "games/blocks/index.html",
+    "cover": "games/blocks/cover.svg"
+  },
+  {
+    "id": "water",
+    "emoji": "🧪",
+    "title": "Сортировка воды",
+    "desc": "Переливайте воду, чтобы в каждой колбе был один цвет",
+    "path": "games/water/index.html",
+    "cover": "games/water/cover.svg"
+  },
+  {
+    "id": "word",
+    "emoji": "🔤",
+    "title": "Угадай слово",
+    "desc": "Слово из пяти букв за шесть попыток. Каждый день новое",
+    "path": "games/word/index.html",
+    "cover": "games/word/cover.svg"
+  },
+  {
+    "id": "bubbles",
+    "emoji": "🫧",
+    "title": "Пузыри",
+    "desc": "Стреляйте и лопайте пузыри одного цвета",
+    "path": "games/bubbles/index.html",
+    "cover": "games/bubbles/cover.svg"
+  },
+  {
+    "id": "tower",
+    "emoji": "🏗️",
+    "title": "Башня",
+    "desc": "Ставьте блоки точно друг на друга и стройте выше",
+    "path": "games/tower/index.html",
+    "cover": "games/tower/cover.svg"
+  },
+  {
+    "id": "mines",
+    "emoji": "💣",
+    "title": "Сапёр",
+    "desc": "Откройте всё поле и не наступите на мину",
+    "path": "games/mines/index.html",
+    "cover": "games/mines/cover.svg"
+  },
+  {
+    "id": "xo",
+    "emoji": "❌",
+    "title": "Крестики-нолики",
+    "desc": "Против компьютера (3 уровня) или вдвоём",
+    "path": "games/xo/index.html",
+    "cover": "games/xo/cover.svg"
   }
 ]

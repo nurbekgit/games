@@ -1,0 +1,154 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+<title>Крестики-нолики</title>
+<script src="https://telegram.org/js/telegram-web-app.js"></script>
+<script src="../../shared/kit.js"></script>
+<link rel="stylesheet" href="../../shared/game.css">
+<style>
+  :root{--game-bg:#2a1f4f}
+  #turn{position:absolute;left:0;right:0;text-align:center;font-weight:800;font-size:18px;color:#cfc4ff}
+  #grid{position:absolute;left:50%;transform:translateX(-50%);display:grid;grid-template-columns:repeat(3,1fr);gap:10px}
+  .c{border:0;border-radius:18px;background:#3d2f70;box-shadow:0 5px 0 #1c1438;padding:0;cursor:pointer;display:grid;place-items:center}
+  .c svg{width:62%;height:62%;fill:none;stroke-width:16;stroke-linecap:round}
+  .c .x{stroke:#ff7a59}.c .o{stroke:#4fd6c9}
+  .c path,.c circle{stroke-dasharray:260;animation:dr .28s ease-out both}
+  .c.win{background:#ffd23f;box-shadow:0 5px 0 #a87f00}.c.win .x{stroke:#c43a17}.c.win .o{stroke:#0d766c}
+  @keyframes dr{from{stroke-dashoffset:260}to{stroke-dashoffset:0}}
+  .seg{display:grid;gap:8px;margin-top:4px}
+  .seg button{border:2px solid #4a4390;background:#2b2a5c;color:#fff;border-radius:12px;padding:11px;font:700 15px/1.2 inherit;font-family:inherit;cursor:pointer}
+  .seg button.on{border-color:#ffd23f;background:#4a4390}
+</style>
+</head>
+<body>
+<div class="hud">
+  <a class="hbtn kit-back" href="../../index.html" aria-label="Все игры">‹</a>
+  <div class="pill"><span style="color:#ff9a80">✕</span> <span id="hX">0</span></div>
+  <div class="pill"><span style="color:#4fd6c9">◯</span> <span id="hO">0</span></div>
+  <div class="pill">⭐ <span id="hS">0</span></div>
+  <div class="grow"></div>
+  <button class="hbtn" id="bSound" aria-label="Звук">🔊</button>
+  <button class="hbtn" id="bPause" aria-label="Пауза">⏸</button>
+</div>
+<div id="safeProbe" style="position:fixed;bottom:0;width:0;height:var(--safe-bottom);visibility:hidden"></div>
+<div id="turn"></div><div id="grid"></div>
+<script>
+{
+const Kit = window.Kit, A = Kit.audio, $ = id => document.getElementById(id);
+const rnd = n => (Math.random() * n) | 0;
+const hudBottom = () => document.querySelector('.hud').getBoundingClientRect().bottom;
+const safeBottom = () => parseFloat(getComputedStyle($('safeProbe')).height) || 0;
+const LINES = [[0,1,2],[3,4,5],[6,7,8],[0,3,6],[1,4,7],[2,5,8],[0,4,8],[2,4,6]];
+const MODES = [['easy', '🙂 Лёгкий компьютер'], ['mid', '🤔 Средний компьютер'], ['hard', '🧠 Сложный компьютер'], ['two', '👥 Вдвоём на одном телефоне']];
+let mode = Kit.lsGet('xo_mode') || 'mid', b = Array(9).fill(''), turn = 'X', first = 'X', state = 'menu', wins = { X: 0, O: 0 }, series = 0, gen = 0;
+if (!MODES.some(m => m[0] === mode)) mode = 'mid';
+
+const cells = b.map((_, i) => {
+  const el = document.createElement('button'); el.className = 'c'; el.setAttribute('aria-label', 'Клетка ' + (i + 1));
+  el.onclick = () => { if (state === 'play' && !b[i] && (mode === 'two' || turn === 'X')) put(i); };
+  $('grid').appendChild(el); return el;
+});
+
+function layout() {
+  const t = hudBottom(), s = Math.min(innerWidth - 32, innerHeight - t - 80 - safeBottom(), 440);
+  const y = t + 44 + Math.max(0, (innerHeight - t - 60 - s) / 2 - 20);
+  $('turn').style.top = (y - 38) + 'px';
+  Object.assign($('grid').style, { top: y + 'px', width: s + 'px', height: s + 'px', gridAutoRows: (s - 20) / 3 + 'px' });
+}
+function hud() {
+  $('hX').textContent = wins.X; $('hO').textContent = wins.O; $('hS').textContent = series;
+  $('hS').parentNode.classList.toggle('hidden', mode === 'two');
+  $('turn').textContent = state !== 'play' ? '' : mode === 'two' ? (turn === 'X' ? 'Ходят крестики' : 'Ходят нолики') : turn === 'X' ? 'Ваш ход' : 'Компьютер думает…';
+}
+function winner(a) { for (const l of LINES) if (a[l[0]] && a[l[0]] === a[l[1]] && a[l[0]] === a[l[2]]) return l; return null; }
+const free = a => a.map((x, i) => x ? -1 : i).filter(i => i >= 0);
+
+function minimax(a, me, depth) {
+  if (winner(a)) return { v: me === 'O' ? depth - 10 : 10 - depth };       // олдинги юрган ютди
+  const f = free(a); if (!f.length) return { v: 0 };
+  let best = null;
+  for (const i of f) {
+    a[i] = me; const v = minimax(a, me === 'O' ? 'X' : 'O', depth + 1).v; a[i] = '';
+    if (!best || (me === 'O' ? v > best.v : v < best.v)) best = { v, i };
+  }
+  return best;
+}
+function think() {
+  const f = free(b), r = Math.random();
+  const finish = p => f.find(i => { b[i] = p; const w = winner(b); b[i] = ''; return w; });
+  if (mode === 'easy') { const w = finish('O'); return w !== undefined && r < .5 ? w : f[rnd(f.length)]; }
+  if (mode === 'mid') {
+    const w = finish('O'); if (w !== undefined) return w;
+    const d = finish('X'); if (d !== undefined && r < .8) return d;
+    return f[rnd(f.length)];
+  }
+  if (f.length === 9) return [0, 2, 4, 6, 8][rnd(5)];
+  if (f.length >= 6 && r < .15) return f[rnd(f.length)];                  // баъзан адашади — ютиш мумкин
+  return minimax(b, 'O', 0).i;
+}
+
+function put(i) {
+  b[i] = turn;
+  cells[i].innerHTML = turn === 'X' ? '<svg class="x" viewBox="0 0 100 100"><path d="M12 12 88 88"/><path d="M88 12 12 88" style="animation-delay:.1s"/></svg>'
+    : '<svg class="o" viewBox="0 0 100 100"><circle cx="50" cy="50" r="40"/></svg>';
+  A.tone(turn === 'X' ? 620 : 440, .07, 'triangle', .07); Kit.haptic('light');
+  const w = winner(b);
+  if (w || !free(b).length) return finishRound(w);
+  turn = turn === 'X' ? 'O' : 'X'; hud(); ai();
+}
+function ai() {
+  if (mode === 'two' || turn !== 'O') return;
+  const g = gen;
+  setTimeout(() => { if (g === gen && state === 'play') put(think()); }, 450);
+}
+async function finishRound(w) {
+  state = 'over'; hud();
+  const who = w ? b[w[0]] : '', g = gen;
+  let title = 'Ничья', stats = [];
+  if (w) { wins[who]++; w.forEach(i => cells[i].classList.add('win')); }
+  if (mode === 'two') { if (w) title = who === 'X' ? 'Крестики победили!' : 'Нолики победили!'; stats = [`Счёт: ${wins.X} : ${wins.O}`]; }
+  else {
+    if (who === 'X') { const p = { easy: 1, mid: 3, hard: 5 }[mode]; series += p; title = 'Вы победили!'; stats.push(`+${p} к серии`); }
+    else if (who === 'O') { title = 'Компьютер победил'; stats.push(`Серия закончилась: ${series}`); }
+    else if (mode === 'hard') { series += 1; stats.push('+1 к серии за ничью'); }
+    const r = await Kit.submitBest('xo', series);
+    if (who !== 'O') stats.push(`Серия: ${series}`);
+    stats.push(`🏆 Рекорд: ${r.best}`);
+    if (who === 'O') series = 0;
+  }
+  if (who && (mode === 'two' || who === 'X')) { A.seq([523, 659, 784, 1047], .08, 'square', .05, .1); Kit.haptic('success'); }
+  else if (who) { A.seq([392, 330, 262], .14, 'sawtooth', .04, .16); Kit.haptic('error'); } else A.tone(330, .2, 'triangle', .06);
+  hud();
+  setTimeout(() => { if (g === gen) Kit.panel({ title, stats, primary: { label: 'Ещё раз', onClick: () => { first = first === 'X' ? 'O' : 'X'; round(); } }, secondary: { label: 'Сменить режим', onClick: menu } }); }, 800);
+}
+function round() {
+  Kit.panel(null); gen++; b.fill(''); cells.forEach(c => { c.innerHTML = ''; c.classList.remove('win'); });
+  turn = first; state = 'play'; hud(); ai();
+}
+function pause() {
+  if (state !== 'play') return;
+  state = 'pause'; gen++;
+  Kit.panel({ title: 'Пауза', primary: { label: 'Продолжить', onClick: () => { Kit.panel(null); state = 'play'; hud(); ai(); } }, secondary: { label: 'Сменить режим', onClick: menu } });
+}
+function menu() {
+  state = 'menu'; gen++; hud();
+  Kit.panel({ title: 'Крестики-нолики', html: 'Соберите три своих знака в ряд. За победы над компьютером растёт серия, поражение её обнуляет.<span class="seg">' +
+    MODES.map(m => `<button data-m="${m[0]}" class="${m[0] === mode ? 'on' : ''}">${m[1]}</button>`).join('') + '</span>',
+    primary: { label: 'Начать', onClick: () => { Kit.lsSet('xo_mode', mode); wins = { X: 0, O: 0 }; series = 0; first = 'X'; round(); } } });
+  document.querySelectorAll('.seg button').forEach(x => x.onclick = () => { mode = x.dataset.m; Kit.haptic('select'); document.querySelectorAll('.seg button').forEach(y => y.classList.toggle('on', y === x)); });
+}
+addEventListener('keydown', e => {
+  if ((e.code === 'Enter' || e.code === 'Space') && Kit.panelOpen()) { e.preventDefault(); Kit.pressPrimary(); }
+  else if (e.code === 'Escape') pause();
+});
+$('bPause').onclick = pause;
+Kit.soundButton($('bSound'));
+document.addEventListener('pointerdown', () => A.unlock());
+Kit.init({ game: 'xo', header: '#2a1f4f', bg: '#2a1f4f', bottomBar: '#2a1f4f', back: Kit.HOME, onPause: pause, onResize: layout });
+layout(); menu();
+}
+</script>
+</body>
+</html>

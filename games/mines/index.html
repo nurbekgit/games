@@ -1,0 +1,145 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+<title>Сапёр</title>
+<script src="https://telegram.org/js/telegram-web-app.js"></script>
+<script src="../../shared/kit.js"></script>
+<link rel="stylesheet" href="../../shared/game.css">
+<style>
+  :root{--game-bg:#1f3b2c}
+  #grid{position:absolute;left:50%;transform:translateX(-50%);display:grid;border-radius:10px;overflow:hidden;box-shadow:0 6px 0 #122319;touch-action:none}
+  .m{display:grid;place-items:center;font-weight:900;line-height:1;background:#7cc45a}
+  .m.d{background:#70b64f}
+  .m.o{background:#ecd9b4}.m.o.d{background:#e2cca2}
+  .m.boom{background:#ff5c5c!important}
+  .m.bad{background:#ffb3a1!important}
+  .n1{color:#1f6fd1}.n2{color:#2b8a3e}.n3{color:#d6352b}.n4{color:#6b2fb3}.n5{color:#a14a00}.n6{color:#007a7a}.n7{color:#222}.n8{color:#666}
+  #tools{position:absolute;left:0;right:0;bottom:calc(12px + var(--safe-bottom));display:flex;justify-content:center;gap:10px}
+  #tools button{border:3px solid transparent;border-radius:14px;background:#2f5641;color:#fff;font:800 15px/1 inherit;font-family:inherit;padding:12px 18px;cursor:pointer}
+  #tools button.on{border-color:#ffd23f;background:#3f7558}
+  .seg{display:grid;gap:8px;margin-top:8px}
+  .seg button{border:2px solid #3f7558;background:#24402f;color:#fff;border-radius:12px;padding:11px;font:700 15px/1.2 inherit;font-family:inherit;cursor:pointer}
+  .seg button.on{border-color:#ffd23f;background:#3f7558}
+</style>
+</head>
+<body>
+<div class="hud">
+  <a class="hbtn kit-back" href="../../index.html" aria-label="Все игры">‹</a>
+  <div class="pill">🚩 <span id="hM">0</span></div>
+  <div class="pill">⏱ <span id="hT">0</span></div>
+  <div class="grow"></div>
+  <button class="hbtn" id="bSound" aria-label="Звук">🔊</button>
+  <button class="hbtn" id="bPause" aria-label="Пауза">⏸</button>
+</div>
+<div id="safeProbe" style="position:fixed;bottom:0;width:0;height:var(--safe-bottom);visibility:hidden"></div>
+<div id="grid"></div>
+<div id="tools"><button id="tDig" class="on">⛏ Копать</button><button id="tFlag">🚩 Флажок</button></div>
+<script>
+{
+const Kit = window.Kit, A = Kit.audio, $ = id => document.getElementById(id);
+const rnd = n => (Math.random() * n) | 0;
+const hudBottom = () => document.querySelector('.hud').getBoundingClientRect().bottom;
+const safeBottom = () => parseFloat(getComputedStyle($('safeProbe')).height) || 0;
+const LV = [['Лёгкий', 8, 10, 10, 1000, 120], ['Средний', 9, 13, 18, 2500, 240], ['Сложный', 10, 16, 30, 5000, 420]];
+let lv = Math.min(2, parseInt(Kit.lsGet('mines_lv'), 10) || 0), C, R, M, cells = [], state = 'menu', time = 0, flagMode = false, planted = false, opened = 0;
+const nb = i => { const x = i % C, y = (i / C) | 0, r = []; for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) if ((dx || dy) && x + dx >= 0 && x + dx < C && y + dy >= 0 && y + dy < R) r.push((y + dy) * C + x + dx); return r; };
+
+function build() {
+  [, C, R, M] = LV[lv]; $('grid').innerHTML = ''; planted = false; opened = 0; time = 0;
+  cells = Array.from({ length: C * R }, (_, i) => {
+    const el = document.createElement('div'); el.className = 'm' + (((i % C) + ((i / C) | 0)) & 1 ? ' d' : ''); el.dataset.i = i;
+    $('grid').appendChild(el); return { el, mine: false, open: false, flag: false, n: 0 };
+  });
+  layout(); hud();
+}
+function layout() {
+  if (!cells.length) return;
+  const t = hudBottom() + 6, h = innerHeight - t - 78 - safeBottom(), s = Math.floor(Math.min((innerWidth - 16) / C, h / R, 52));
+  Object.assign($('grid').style, { top: t + Math.max(0, (h - s * R) / 2) + 'px', gridTemplateColumns: `repeat(${C},${s}px)`, gridAutoRows: s + 'px', fontSize: Math.round(s * .56) + 'px' });
+}
+function hud() { $('hM').textContent = M - cells.filter(c => c.flag).length; $('hT').textContent = Math.floor(time); }
+function plant(safe) {
+  const ban = new Set([safe, ...nb(safe)]), pool = cells.map((_, i) => i).filter(i => !ban.has(i));
+  for (let k = 0; k < M; k++) cells[pool.splice(rnd(pool.length), 1)[0]].mine = true;
+  cells.forEach((c, i) => c.n = nb(i).filter(j => cells[j].mine).length); planted = true;
+}
+function reveal(i) {
+  const st = [i]; let cnt = 0;
+  while (st.length) {
+    const j = st.pop(), c = cells[j]; if (c.open || c.flag) continue;
+    if (c.mine) return lose(j);
+    c.open = true; opened++; cnt++; c.el.classList.add('o');
+    if (c.n) { c.el.textContent = c.n; c.el.classList.add('n' + c.n); } else st.push(...nb(j));
+  }
+  if (cnt) { A.tone(cnt > 4 ? 520 : 420, .06, 'triangle', .06, cnt > 4 ? 780 : 0); Kit.haptic(cnt > 4 ? 'medium' : 'light'); }
+  if (opened === C * R - M) win();
+}
+function dig(i) {
+  const c = cells[i]; if (state !== 'play' || c.flag) return;
+  if (!planted) plant(i);
+  if (c.open) {                                       // рақамни босиш: байроқлар етарли бўлса, қўшниларни очади
+    const n = nb(i); if (!c.n || n.filter(j => cells[j].flag).length !== c.n) return;
+    for (const j of n) { if (state !== 'play') break; if (!cells[j].open && !cells[j].flag) reveal(j); }
+  } else reveal(i);
+}
+function flag(i) {
+  const c = cells[i]; if (state !== 'play' || c.open) return;
+  c.flag = !c.flag; c.el.textContent = c.flag ? '🚩' : ''; A.tone(c.flag ? 880 : 500, .05, 'square', .04); Kit.haptic('medium'); hud();
+}
+function lose(i) {
+  state = 'over'; cells[i].el.classList.add('boom');
+  cells.forEach(c => { if (c.mine && !c.flag) c.el.textContent = '💣'; else if (c.flag && !c.mine) c.el.classList.add('bad'); });
+  A.tone(120, .5, 'sawtooth', .09, 40); Kit.haptic('error');
+  setTimeout(() => Kit.panel({ title: 'Бабах!', text: 'Вы попали на мину.', stats: [`Время: ${Math.floor(time)} с`], primary: { label: 'Ещё раз', onClick: start }, secondary: { label: 'Сменить уровень', onClick: menu } }), 1100);
+}
+async function win() {
+  state = 'over'; cells.forEach(c => { if (c.mine) c.el.textContent = '🚩'; });
+  const [, , , , base, par] = LV[lv], bonus = Math.max(0, Math.round(par - time)) * 10, score = base + bonus;
+  A.seq([523, 659, 784, 1047], .08, 'square', .05, .1); Kit.haptic('success');
+  const r = await Kit.submitBest('mines', score);
+  setTimeout(() => Kit.panel({ title: 'Поле очищено!', stats: [`Время: ${Math.floor(time)} с`, `Очки: ${Kit.fmt(score)}`, `🏆 Рекорд: ${Kit.fmt(r.best)}${r.isNew ? ' — новый!' : ''}`], primary: { label: 'Ещё раз', onClick: start }, secondary: { label: 'Сменить уровень', onClick: menu } }), 700);
+}
+let press = null;
+$('grid').addEventListener('pointerdown', e => {
+  const el = e.target.closest('.m'); if (!el || press) return;
+  const i = +el.dataset.i;
+  press = { i, id: e.pointerId, x: e.clientX, y: e.clientY, t: setTimeout(() => { if (press) { press.done = true; flagMode ? dig(i) : flag(i); } }, 320) };
+});
+addEventListener('pointermove', e => { if (press && e.pointerId === press.id && Math.hypot(e.clientX - press.x, e.clientY - press.y) > 16) { clearTimeout(press.t); press.done = true; } });
+const up = e => {
+  if (!press || e.pointerId !== press.id) return;
+  clearTimeout(press.t); const p = press; press = null;
+  if (e.type === 'pointerup' && !p.done) flagMode && !cells[p.i].open ? flag(p.i) : dig(p.i);
+};
+addEventListener('pointerup', up); addEventListener('pointercancel', up);
+function setFlag(f) { flagMode = f; $('tFlag').classList.toggle('on', f); $('tDig').classList.toggle('on', !f); Kit.haptic('select'); }
+$('tDig').onclick = () => setFlag(false); $('tFlag').onclick = () => setFlag(true);
+setInterval(() => { if (state === 'play' && planted) { time += .25; hud(); } }, 250);
+
+function start() { Kit.panel(null); Kit.lsSet('mines_lv', lv); setFlag(false); build(); state = 'play'; }
+function pause() {
+  if (state !== 'play') return; state = 'pause'; $('grid').style.visibility = 'hidden';
+  Kit.panel({ title: 'Пауза', primary: { label: 'Продолжить', onClick: () => { Kit.panel(null); $('grid').style.visibility = ''; state = 'play'; } }, secondary: { label: 'Сменить уровень', onClick: menu } });
+}
+function menu() {
+  state = 'menu'; $('grid').style.visibility = ''; build();
+  Kit.panel({ title: 'Сапёр', html: '⛏ Коснитесь клетки, чтобы открыть её.<br>🔢 Цифра — сколько мин рядом.<br>🚩 Удерживайте клетку, чтобы поставить флажок.<span class="seg">' +
+    LV.map((l, i) => `<button class="${i === lv ? 'on' : ''}">${l[0]}: ${l[1]}×${l[2]}, мин — ${l[3]}</button>`).join('') + '</span>', primary: { label: 'Начать', onClick: start } });
+  const bs = [...document.querySelectorAll('.seg button')];
+  bs.forEach((x, i) => x.onclick = () => { lv = i; bs.forEach(y => y.classList.toggle('on', y === x)); Kit.haptic('select'); build(); });
+}
+addEventListener('keydown', e => {
+  if ((e.code === 'Enter' || e.code === 'Space') && Kit.panelOpen()) { e.preventDefault(); Kit.pressPrimary(); }
+  else if (e.code === 'Escape') pause();
+});
+$('bPause').onclick = pause;
+Kit.soundButton($('bSound'));
+document.addEventListener('pointerdown', () => A.unlock());
+Kit.init({ game: 'mines', header: '#1f3b2c', bg: '#1f3b2c', bottomBar: '#1f3b2c', back: Kit.HOME, onPause: pause, onResize: layout });
+layout(); menu();
+}
+</script>
+</body>
+</html>
